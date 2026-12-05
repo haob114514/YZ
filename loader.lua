@@ -6,10 +6,10 @@ local path_url = "haob114514/YZ/refs/heads/main/"
 
 local ScriptMap = {
     PlaceId = {
-        ["10769552054"]   = base_url .. path_url .. "urban.lua",
-        ["84448037861644"] = base_url .. path_url .. "urban.lua",
-        ["155615604"]     = base_url .. path_url .. "Prisonlife.lua",
-        ["10449761463"]   = base_url .. path_url .. "thx.txt",  -- 新加的游戏
+        ["10769552054"]       = base_url .. path_url .. "urban.lua",
+        ["84448037861644"]    = base_url .. path_url .. "urban.lua",
+        ["155615604"]         = base_url .. path_url .. "Prisonlife.lua",
+        ["114234929420007"]   = base_url .. path_url .. "bloxstrike.lua", -- 【新增】Bloxstrike
     },
     JobId = {},
 }
