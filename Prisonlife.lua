@@ -21297,115 +21297,6 @@ Toggles.SilentAim360 = SA_Tab:AddToggle('SilentAim360', { Text = '360° 模式',
 Toggles.SilentAimVisibleCheck = SA_Tab:AddToggle('SilentAimVisibleCheck', { Text = '可见性检测', Default = true })
 Toggles.SilentAimTeamCheck = SA_Tab:AddToggle('SilentAimTeamCheck', { Text = '队友保护检测', Default = true })
 
--- Rage
-Toggles.RageBot = Rage_Tab:AddToggle('RageBot', { Text = '启用', Default = false })
-Toggles.RageBot:AddKeyPicker('RageBotBind', { Default = 'None', SyncToggleState = false, Modes = { 'Toggle', 'Hold', 'Always' }, Text = 'Ragebot' })
-Rage_Tab:AddDivider()
-Toggles.RageBotBrutal = Rage_Tab:AddToggle('RageBotBrutal', {
-    Text = '暴力模式（超暴力）',
-    Default = false,
-    Tooltip = '锁定爆头 + 单包多发 + 同一帧清空全图目标，极其暴力'
-})
-local BrutalDep = Rage_Tab:AddDependencyBox()
-BrutalDep:SetupDependencies({ { Toggles.RageBotBrutal, true } })
-Options.RageBrutalDelay = BrutalDep:AddSlider('RageBrutalDelay', {
-    Text = '清场间隔（秒）',
-    Default = 0.01,
-    Min = 0.001,
-    Max = 0.05,
-    Rounding = 3,
-    Compact = false
-})
-Rage_Tab:AddDivider()
-Toggles.RageMultiPacket = Rage_Tab:AddToggle('RageMultiPacket', {
-    Text = '一包多发（通常不用开启）',
-    Default = false,
-    Tooltip = '不再重复 FireServer，而是把重复命中直接塞进同一个子弹包，服务端同一帧逐条结算'
-})
-local MultiPacketDep = Rage_Tab:AddDependencyBox()
-MultiPacketDep:SetupDependencies({ { Toggles.RageMultiPacket, true } })
-Options.RageMultiPacketCount = MultiPacketDep:AddSlider('RageMultiPacketCount', {
-    Text = '单包命中次数',
-    Default = 3,
-    Min = 2,
-    Max = 6,
-    Rounding = 0,
-    Compact = false
-})
-Rage_Tab:AddDivider()
-Toggles.RageBotTargetInmatesAsCrim = Rage_Tab:AddToggle('RageBotTargetInmatesAsCrim', { Text = '攻击囚犯（视作罪犯）', Default = false })
-Rage_Tab:AddDivider()
-Toggles.RageBotAutoEquip = Rage_Tab:AddToggle('RageBotAutoEquip', { Text = '自动装备武器', Default = true })
-Toggles.RageBotAutoWeapon = Rage_Tab:AddToggle('RageBotAutoWeapon', { Text = '自动拾取武器', Default = false })
-Rage_Tab:AddDivider()
-Toggles.RageBotShootThroughCars = Rage_Tab:AddToggle('RageBotShootThroughCars', { Text = '穿车射击', Default = true })
-Options.RageBotCarPenetration = WXDrop(Rage_Tab, 'RageBotCarPenetration', { Text = '载具穿透模式', Values = { 'Windows & Non-Solid', 'All Car Parts' }, Default = 1 })
-Toggles.RageBotDisableInVehicle = Rage_Tab:AddToggle('RageBotDisableInVehicle', { Text = '载具内禁用', Default = true })
-Rage_Tab:AddDivider()
-Toggles.AutoDetectCheaters = Rage_Tab:AddToggle('AutoDetectCheaters', { Text = '自动检测脚本', Default = false, Tooltip = '扫描玩家的加速、飞行、传送与虚空存活行为' })
-Toggles.RageBotPrioritizeCheaters = Rage_Tab:AddToggle('RageBotPrioritizeCheaters', { Text = '优先攻击脚本', Default = false, Tooltip = '自动优先锁定已检测到的脚本' })
-Toggles.CheaterNotify = Rage_Tab:AddToggle('CheaterNotify', { Text = '脚本提示', Default = false, Tooltip = '检测到脚本时在屏幕弹出提示' })
-Rage_Tab:AddDivider()
-Toggles.AntiAutoDodge = Rage_Tab:AddToggle('AntiAutoDodge', {
-    Text = '反自动躲避',
-    Default = false,
-    Tooltip = '针对靠无敌帧 + 自动闪避的对手：无敌期间保持锁定但不开火，无敌一结束立刻补枪'
-})
-local AntiDodgeDep = Rage_Tab:AddDependencyBox()
-AntiDodgeDep:SetupDependencies({ { Toggles.AntiAutoDodge, true } })
-Options.AntiDodgeHoldMode = WXDrop(AntiDodgeDep, 'AntiDodgeHoldMode', {
-    Text = '无敌期间', Default = 1,
-    Values = { '停火等待（推荐）', '停火 + 后撤规避', '持续尝试（不停火）' }
-})
-Toggles.AntiDodgeDetect = AntiDodgeDep:AddToggle('AntiDodgeDetect', {
-    Text = '自动标记躲避脚本',
-    Default = true,
-    Tooltip = '空枪 + 受击瞬间侧移/瞬移判定为自动躲避，标记后同步到「优先攻击脚本」和 ESP 的 [hacker] 标记'
-})
-Toggles.AntiDodgeLead = AntiDodgeDep:AddToggle('AntiDodgeLead', {
-    Text = '对躲避开提前量',
-    Default = true,
-    Tooltip = '被标记为自动躲避后按实测速度打提前量，避免他一直侧移吃不到枪；与 HvH 解析器同时开启时以解析器为准'
-})
-Options.AntiDodgeExtraFire = AntiDodgeDep:AddSlider('AntiDodgeExtraFire', {
-    Text = '无敌结束补枪（发）',
-    Default = 3, Min = 0, Max = 10, Rounding = 0, Compact = false
-})
-Options.AntiDodgeMaxHold = AntiDodgeDep:AddSlider('AntiDodgeMaxHold', {
-    Text = '最长等待（秒）',
-    Default = 4.5, Min = 1, Max = 15, Rounding = 1, Compact = false
-})
-Options.AntiDodgeAttackDelay = AntiDodgeDep:AddSlider('AntiDodgeAttackDelay', {
-    Text = '无敌结束后延迟开火（秒）',
-    Default = 0.03, Min = 0, Max = 0.6, Rounding = 2, Compact = false,
-    Tooltip = '避免无敌最后一帧还没同步完就出包，导致伤害被吞'
-})
-Toggles.AntiDodgeNotify = AntiDodgeDep:AddToggle('AntiDodgeNotify', {
-    Text = '状态提示',
-    Default = true,
-    Tooltip = '目标进入 / 退出无敌时在屏幕弹出提示'
-})
-_G.WXAntiDodgeLabel = Rage_Tab:AddLabel('反躲避：待机')
-Rage_Tab:AddDivider()
-Toggles.Resolver = Rage_Tab:AddToggle('Resolver', { Text = 'HvH 解析器', Default = false, Tooltip = '高级 HvH 解析器：反制反瞄准（自旋 / 抖动）、CFrame 位置失同步与假碰撞箱' })
-Options.ResolverMode = WXDrop(Rage_Tab, 'ResolverMode', { Text = '解析模式', Values = { 'Adaptive Auto', 'Axis Pivot (Anti-Spin)', 'Velocity Prediction', 'Bruteforce' }, Default = 1 })
-Toggles.ResolverLog = Rage_Tab:AddToggle('ResolverLog', { Text = '解析提示', Default = false, Tooltip = '检测到并解析敌方反瞄准时在屏幕提示' })
-
--- 手机端快捷按钮（Rage）
-Rage_Tab:AddDivider()
-Toggles.RageBotMobile = Rage_Tab:AddToggle('RageBotMobile', {
-    Text = '手机快捷按钮',
-    Default = Library.IsMobile,
-    Tooltip = '开启后在屏幕上生成一个 Ragebot 开关按钮，可拖动摆放'
-})
-local RageMobileDep = Rage_Tab:AddDependencyBox()
-RageMobileDep:SetupDependencies({ { Toggles.RageBotMobile, true } })
-Toggles.RageBotMobileLock = RageMobileDep:AddToggle('RageBotMobileLock', {
-    Text = '锁定快捷按钮',
-    Default = false,
-    Tooltip = '开启后按钮固定位置，无法拖动，只保留点击开关 Ragebot'
-})
-
 -- 目标过滤：白名单 / 黑名单
 Rage_Tab:AddDivider()
 Toggles.RageWhitelistEnabled = Rage_Tab:AddToggle('RageWhitelistEnabled', {
@@ -21451,7 +21342,7 @@ Options.CustomFireRate = GunMods_Tab:AddSlider('CustomFireRate', { Text = '自�
 GunMods_Tab:AddDivider()
 Toggles.AlwaysAutomatic = GunMods_Tab:AddToggle('AlwaysAutomatic', { Text = '始终全自动', Default = false })
 Toggles.FireRateApplyManual = GunMods_Tab:AddToggle('FireRateApplyManual', { Text = '应用于手动射击', Default = true })
-Toggles.FireRateApplyRage = GunMods_Tab:AddToggle('FireRateApplyRage', { Text = '应用于Ragebot', Default = true })
+Toggles.FireRateApplyRage = GunMods_Tab:AddToggle('FireRateApplyRage', { Text = '应用于静默自瞄', Default = true })
 
 
 GunMods_Tab:AddDivider()
@@ -22019,7 +21910,7 @@ ESP_Tab:AddDivider()
 ESP_Tab:AddLabel('透视类型')
 Toggles.ESPHighlight = ESP_Tab:AddToggle('ESPHighlight', { Text = '高亮', Default = false })
 Toggles.ESPBox = ESP_Tab:AddToggle('ESPBox', { Text = '方框', Default = false })
-Toggles.ESPName = ESP_Tab:AddToggle('ESPName', { Text = '名称', Default = false })
+Toggles.ESPName = ESP_Tab:AddToggle('ESPName', { Text = '名称', Default = false, Tooltip = '名牌' })
 Options.NameTagShadow = ESP_Tab:AddSlider('NameTagShadow', {
     Text = '名牌阴影', Default = 60, Min = 0, Max = 100, Rounding = 0, Suffix = ' %', Compact = false,
     Tooltip = '名牌文字周围黑色阴影的浓度；0 = 完全不要阴影，100 = 最重',
@@ -22029,7 +21920,7 @@ Options.NameTagStyle = WXDrop(ESP_Tab, 'NameTagStyle', {
     Default = 1,
     Multi = false,
     Text = '名牌样式',
-    Tooltip = '三段式：左边血量、中间名字、右边距离；用它时「血量数值」会自动并入名牌，不再单独显示',
+    Tooltip = '三段式：左边血量、中间名字、右边距离；用它时「血量数值」会自动并入名牌，不再单独显示（此样式作用于「头顶名牌（旧版胶囊）」）',
 })
 Toggles.ESPSkeleton = ESP_Tab:AddToggle('ESPSkeleton', { Text = '骨骼', Default = false })
 Toggles.ESPHealthBar = ESP_Tab:AddToggle('ESPHealthBar', { Text = '血条', Default = false })
@@ -22038,6 +21929,39 @@ Toggles.ESPWeapon = ESP_Tab:AddToggle('ESPWeapon', { Text = '武器', Default = 
 Toggles.ESPShield = ESP_Tab:AddToggle('ESPShield', { Text = '护盾', Default = false })
 Toggles.ESPShield:AddColorPicker('ESPShieldColor', { Default = Color3.fromRGB(0, 180, 255), Title = '护盾颜色' })
 Toggles.ESPShieldRainbow = ESP_Tab:AddToggle('ESPShieldRainbow', { Text = '护盾彩虹', Default = false })
+
+-- --- Pro 透视（完整移植自 WXHUB 竞品 boundingboxesp 渲染引擎） ---
+ESP_Tab:AddLabel('其他')
+Toggles.ESPOthers = ESP_Tab:AddToggle('ESPOthers', { Text = '启用', Default = false, Tooltip = '无队伍 / 其他玩家（配合上方四个类别开关做过滤：全关时显示所有人）' })
+Toggles.ESPOthers:AddColorPicker('ESPOthersColor', { Default = Color3.new(1, 1, 1), Title = '其他颜色' })
+Toggles.ESPOthersRainbow = ESP_Tab:AddToggle('ESPOthersRainbow', { Text = '彩虹', Default = false })
+
+ESP_Tab:AddDivider()
+ESP_Tab:AddLabel('Pro')
+Toggles.ESPNameTag = ESP_Tab:AddToggle('ESPNameTag', { Text = '头顶名牌', Default = false, Tooltip = '深色胶囊名牌' })
+Toggles.ESPShimmer = ESP_Tab:AddToggle('ESPShimmer', { Text = '抖光描边', Default = true, Tooltip = '方框描边上流动的高光渐变（竞品同款）' })
+Toggles.ESPBox:AddColorPicker('ESPBoxColor2', { Default = Color3.new(1, 1, 1), Title = '方框渐变第二色' })
+Toggles.ESPFill = ESP_Tab:AddToggle('ESPFill', { Text = '方框填充', Default = false, Tooltip = '方框内部斜向渐变半透明填充' })
+Toggles.ESPFill:AddColorPicker('ESPFillColor2', { Default = Color3.new(1, 1, 1), Title = '填充渐变第二色' })
+Options.ESPFillTransparency = ESP_Tab:AddSlider('ESPFillTransparency', { Text = '填充透明度', Default = 0.75, Min = 0, Max = 1, Rounding = 2, Compact = false })
+Options.ESPBoxTransparency = ESP_Tab:AddSlider('ESPBoxTransparency', { Text = '方框线透明度', Default = 0, Min = 0, Max = 1, Rounding = 2, Compact = false })
+Options.ESPShimmerTransparency = ESP_Tab:AddSlider('ESPShimmerTransparency', { Text = '抖光透明度', Default = 0, Min = 0, Max = 1, Rounding = 2, Compact = false })
+Toggles.ESPBoxAnimate = ESP_Tab:AddToggle('ESPBoxAnimate', { Text = '方框流光动画', Default = true })
+Options.ESPBoxSpeed = ESP_Tab:AddSlider('ESPBoxSpeed', { Text = '方框动画速度', Default = 0.5, Min = 0, Max = 3, Rounding = 2, Compact = false })
+Toggles.ESPNameAnimate = ESP_Tab:AddToggle('ESPNameAnimate', { Text = '名称波浪动画', Default = true })
+Options.ESPNameSpeed = ESP_Tab:AddSlider('ESPNameSpeed', { Text = '名称动画速度', Default = 0.5, Min = 0, Max = 3, Rounding = 2, Compact = false })
+Toggles.ESPName:AddColorPicker('ESPNameColor2', { Default = Color3.new(1, 1, 1), Title = '名称渐变第二色' })
+Options.ESPNameTransparency = ESP_Tab:AddSlider('ESPNameTransparency', { Text = '名称透明度', Default = 0, Min = 0, Max = 1, Rounding = 2, Compact = false })
+Toggles.ESPHealthAnimate = ESP_Tab:AddToggle('ESPHealthAnimate', { Text = '血条流光动画', Default = true })
+Options.ESPHealthSpeed = ESP_Tab:AddSlider('ESPHealthSpeed', { Text = '血条动画速度', Default = 0.5, Min = 0, Max = 3, Rounding = 2, Compact = false })
+Toggles.ESPHealthBar:AddColorPicker('ESPHealthColor2', { Default = Color3.new(1, 1, 1), Title = '血条渐变第二色' })
+Options.ESPHealthTransparency = ESP_Tab:AddSlider('ESPHealthTransparency', { Text = '血条透明度', Default = 0, Min = 0, Max = 1, Rounding = 2, Compact = false })
+Options.ESPWeaponTransparency = ESP_Tab:AddSlider('ESPWeaponTransparency', { Text = '武器信息透明度', Default = 0, Min = 0, Max = 1, Rounding = 2, Compact = false })
+Options.ESPTextSize = ESP_Tab:AddSlider('ESPTextSize', { Text = '文字大小', Default = 13, Min = 9, Max = 22, Rounding = 0, Compact = false })
+Options.ESPFont = WXDrop(ESP_Tab, 'ESPFont', { Text = '字体', Default = 1, Values = { 'ProggyClean', 'Tahoma', 'Verdana', 'SmallestPixel', 'ProggyTiny', 'Minecraftia', 'Tahoma Bold', 'Gotham', 'Arcade', 'Code' }, Tooltip = '环境里若已缓存像素字体（如竞品兼容层下载的 ProggyClean）会自动优先使用' })
+Toggles.ESPWeaponName = ESP_Tab:AddToggle('ESPWeaponName', { Text = '武器名称', Default = true, Tooltip = '「武器」开启时在方框右侧显示武器信息（监狱人生：读手持 Tool 属性）' })
+Toggles.ESPWeaponAmmo = ESP_Tab:AddToggle('ESPWeaponAmmo', { Text = '弹药显示', Default = false })
+Toggles.ESPWeaponReload = ESP_Tab:AddToggle('ESPWeaponReload', { Text = '换弹动画', Default = false, Tooltip = '换弹时显示「换弹中...」跳动动画' })
 
 Toggles.WeaponChams = ESP_Tab:AddToggle('WeaponChams', { Text = '武器透视材质', Default = false })
 Options.WeaponChamsMaterial = WXDrop(ESP_Tab, 'WeaponChamsMaterial', { Text = '材质', Default = 1, Values = { 'Neon', 'ForceField', 'Glass', 'Ice', 'Metal', 'Cobblestone', 'Brick', 'DiamondPlate' } })
@@ -22731,6 +22655,10 @@ Options.CarFlyVertSpeed = Car_Tab:AddSlider('CarFlyVertSpeed', { Text = '垂直�
 Options.CarFlyMode = WXDrop(Car_Tab, 'CarFlyMode', { Values = { 'Camera Relative', 'Flat / Level' }, Default = 1, Multi = false, Text = '飞行模式' })
 Car_Tab:AddDivider()
 Toggles.CarFlyNoclip = Car_Tab:AddToggle('CarFlyNoclip', { Text = '载具穿墙（可穿墙飞行）', Default = false })
+-- [面包RAGE桥接] Rage_Tab 是本 UI do 块的局部变量，LOGIC 区的移植块拿不到，挂到 _G 中转
+_G.PLBreadRageTab = Rage_Tab
+-- [面包RAGE桥接] 杂项标签页（自动抓捕 UI 已迁移到 杂项 页）
+_G.PLBreadMiscTab = Tabs.Misc
 end
 
 
@@ -24201,8 +24129,9 @@ local function hasLineOfSight(from, to, targetPlayer)
     local targetInVeh, targetVeh = targetPlayer and isInVehicle(targetPlayer)
     local myInVeh, myVeh = isInVehicle(LP)
 
-    local shootThroughCars = (Toggles.RageBotShootThroughCars == nil) or Toggles.RageBotShootThroughCars.Value
-    local penMode = (Options.RageBotCarPenetration and Options.RageBotCarPenetration.Value) or 'Windows & Non-Solid'
+    -- Rage 穿车选项已随旧 Ragebot 一并移除，此处保持默认穿车行为
+    local shootThroughCars = true
+    local penMode = 'Windows & Non-Solid'
 
     local excludeList = { LP.Character }
     if myVeh then
@@ -24278,7 +24207,7 @@ end
 local detectedCheaters = setmetatable({}, { __mode = 'k' })
 
 local function FindNearestTarget()
-    if not Toggles.SilentAim.Value and not Toggles.RageBot.Value and not (Toggles.TargetESP and Toggles.TargetESP.Value) then return nil end
+    if not Toggles.SilentAim.Value and not (Toggles.TargetESP and Toggles.TargetESP.Value) then return nil end
     local root = LP.Character and LP.Character:FindFirstChild('HumanoidRootPart')
     if not root then return nil end
 
@@ -24289,10 +24218,8 @@ local mousePos = getAimCenter() -- 移动端用屏幕中心
 local rootPos = root.Position
 
     local tool = LP.Character and LP.Character:FindFirstChildOfClass('Tool')
-    local maxDist = (Toggles.RageBot.Value and tool and tool:GetAttribute('Range')) or Options.MaxDistance.Value
+    local maxDist = Options.MaxDistance.Value
 
-    local prioritizeCheaters = Toggles.RageBotPrioritizeCheaters and Toggles.RageBotPrioritizeCheaters.Value
-    local bestCheaterPart, bestCheaterMetric = nil, math.huge
 
     for _, player in Players:GetPlayers() do
         if IsValidTarget(player) then
@@ -24317,12 +24244,7 @@ local rootPos = root.Position
                         continue
                     end
                 end
-                local isCheater = prioritizeCheaters and (detectedCheaters[player] ~= nil)
-                if Toggles.SilentAim360.Value or Toggles.RageBot.Value then
-                    if isCheater and dist < bestCheaterMetric then
-                        bestCheaterMetric = dist
-                        bestCheaterPart = part
-                    end
+                if Toggles.SilentAim360.Value then
                     if dist < bestFOV then
                         bestFOV = dist
                         bestPart = part
@@ -24331,10 +24253,6 @@ local rootPos = root.Position
                     local sp, onScreen = Camera:WorldToViewportPoint(part.Position)
                     if onScreen then
                         local fov = (Vector2.new(sp.X, sp.Y) - mousePos).Magnitude
-                        if isCheater and fov < bestCheaterMetric then
-                            bestCheaterMetric = fov
-                            bestCheaterPart = part
-                        end
                         if fov < bestFOV then
                             bestFOV = fov
                             bestPart = part
@@ -24344,241 +24262,9 @@ local rootPos = root.Position
             end
         end
     end
-    if bestCheaterPart then
-        return bestCheaterPart
-    end
     return bestPart
 end
 
--- ====================== HVH RESOLVER ENGINE ======================
-local resolveTarget = nil
-
-do
-    local resolverData = setmetatable({}, { __mode = 'k' })
-
-    -- Background tracker for players (velocity derivation & spin/jitter detection)
-    RunService.Heartbeat:Connect(function()
-        if not (Toggles.Resolver and Toggles.Resolver.Value) then return end
-        local now = tick()
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p ~= LP and p.Parent == Players then
-                local char = p.Character
-                local hrp = char and char:FindFirstChild('HumanoidRootPart')
-                local head = char and char:FindFirstChild('Head')
-
-                if hrp and head and isAlive(p) then
-                    local hrpPos = hrp.Position
-                    local headPos = head.Position
-
-                    local data = resolverData[p]
-                    if not data or data.char ~= char then
-                        data = {
-                            char = char,
-                            lastPos = hrpPos,
-                            lastTick = now,
-                            derivedVel = Vector3.zero,
-                            lastHeadRel = Vector2.new(headPos.X - hrpPos.X, headPos.Z - hrpPos.Z),
-                            lastAngle = math.atan2(headPos.Z - hrpPos.Z, headPos.X - hrpPos.X),
-                            angularVelocity = 0,
-                            isSpinbot = false,
-                            isDesync = false,
-                            missCount = 0,
-                            hitCount = 0,
-                            stage = 1,
-                            lastShotTick = 0,
-                            pendingHit = false,
-                            statusText = 'Tracking',
-                        }
-                        resolverData[p] = data
-                    else
-                        local dt = now - data.lastTick
-                        if dt >= 0.015 and dt <= 0.25 then
-                            -- 1. True velocity derivation
-                            local delta = hrpPos - data.lastPos
-                            local instVel = delta / dt
-                            data.derivedVel = data.derivedVel:Lerp(instVel, 0.4)
-
-                            -- 2. Spinbot & Jitter Anti-Aim Detection
-                            local headRel = Vector2.new(headPos.X - hrpPos.X, headPos.Z - hrpPos.Z)
-                            local curAngle = math.atan2(headRel.Y, headRel.X)
-                            local deltaAngle = curAngle - data.lastAngle
-                            while deltaAngle > math.pi do deltaAngle = deltaAngle - (math.pi * 2) end
-                            while deltaAngle < -math.pi do deltaAngle = deltaAngle + (math.pi * 2) end
-
-                            local angSpeed = math.abs(deltaAngle) / dt
-                            data.angularVelocity = (data.angularVelocity * 0.7) + (angSpeed * 0.3)
-
-                            -- Over 3.5 rad/s indicates artificial spinbot/anti-aim
-                            if data.angularVelocity > 3.5 then
-                                data.isSpinbot = true
-                            elseif data.angularVelocity < 1.0 then
-                                data.isSpinbot = false
-                            end
-
-                            -- 3. CFrame / Void Desync check
-                            local isUnderground = hrpPos.Y < -40
-                            local isCheater = detectedCheaters and (detectedCheaters[p] ~= nil)
-                            data.isDesync = isUnderground or isCheater
-
-                            data.lastAngle = curAngle
-                            data.lastHeadRel = headRel
-                            data.lastPos = hrpPos
-                            data.lastTick = now
-
-                            -- 4. Check pending miss timeout (no hit registered after 0.35s)
-                            if data.pendingHit and (now - data.lastShotTick) > 0.35 then
-                                data.pendingHit = false
-                                data.missCount = data.missCount + 1
-                                data.stage = (data.stage % 4) + 1
-                                data.statusText = string.format('暴力破解 [阶段 %d]', data.stage)
-                            end
-                        end
-                    end
-                end
-            end
-        end
-    end)
-
-    Players.PlayerRemoving:Connect(function(p)
-        resolverData[p] = nil
-    end)
-
-    -- Hook confirmed hits from damage/hitmarkers to reward successful stage
-    _G.BoarsResolverConfirmHit = function(targetPlayer)
-        if targetPlayer and resolverData[targetPlayer] then
-            local data = resolverData[targetPlayer]
-            data.pendingHit = false
-            data.hitCount = data.hitCount + 1
-            data.missCount = 0
-            data.statusText = '已解析 [确认命中]'
-        end
-    end
-
-    resolveTarget = function(targetPlayer, targetPart, origin)
-        if not (Toggles.Resolver and Toggles.Resolver.Value) then
-            return targetPart.Position, targetPart
-        end
-        if not targetPlayer or not targetPlayer.Character or not targetPart then
-            return targetPart and targetPart.Position or Vector3.zero, targetPart
-        end
-
-        local char = targetPlayer.Character
-        local hrp = char:FindFirstChild('HumanoidRootPart')
-        local head = char:FindFirstChild('Head')
-        if not hrp then
-            return targetPart.Position, targetPart
-        end
-
-        local data = resolverData[targetPlayer]
-        if data then
-            data.pendingHit = true
-            data.lastShotTick = tick()
-        end
-
-        local mode = Options.ResolverMode and Options.ResolverMode.Value or 'Adaptive Auto'
-        local ping = 0.05
-        pcall(function()
-            local pingVal = game:GetService('Stats').Network.ServerStatsItem['Data Ping']:GetValue()
-            if pingVal and pingVal > 0 then
-                ping = math.clamp(pingVal / 1000, 0.02, 0.3)
-            end
-        end)
-
-        local resolvedPos = targetPart.Position
-        local resolvedPart = targetPart
-
-        local isSpin = data and (data.isSpinbot or data.angularVelocity > 3.0)
-
-        -- 1. Axis Pivot Resolution (Anti-Spinbot)
-        if mode == 'Axis Pivot (Anti-Spin)' or (mode == 'Adaptive Auto' and isSpin and (data and data.missCount or 0) == 0) then
-            if targetPart.Name == 'Head' and hrp then
-                resolvedPos = Vector3.new(hrp.Position.X, head and head.Position.Y or (hrp.Position.Y + 1.5), hrp.Position.Z)
-                resolvedPart = targetPart
-                if data then data.statusText = '已解析 [轴心旋转]' end
-            else
-                resolvedPos = hrp.Position
-                resolvedPart = hrp
-                if data then data.statusText = '已解析 [躯干中心]' end
-            end
-
-        -- 2. Velocity Prediction Resolution
-        elseif mode == 'Velocity Prediction' then
-            local vel = (data and data.derivedVel) or (hrp.AssemblyLinearVelocity or hrp.Velocity)
-            if vel.Magnitude < 200 then
-                resolvedPos = targetPart.Position + (vel * (ping + 0.03))
-                resolvedPart = targetPart
-                if data then data.statusText = '已解析 [速度外推]' end
-            end
-
-        -- 3. Bruteforce / Adaptive Cycle Resolution
-        else
-            local stage = (data and data.stage) or 1
-            local missCount = (data and data.missCount) or 0
-
-            if missCount > 0 or mode == 'Bruteforce' then
-                if stage == 1 then
-                    -- Stage 1: Absolute Center Mass (HRP)
-                    resolvedPos = hrp.Position
-                    resolvedPart = hrp
-                    if data then data.statusText = '已解析 [暴力·躯干]' end
-                elseif stage == 2 then
-                    -- Stage 2: Head Axis Alignment
-                    resolvedPos = Vector3.new(hrp.Position.X, head and head.Position.Y or (hrp.Position.Y + 1.5), hrp.Position.Z)
-                    resolvedPart = head or hrp
-                    if data then data.statusText = '已解析 [暴力·轴]' end
-                elseif stage == 3 then
-                    -- Stage 3: Inverted Yaw Projection (Anti-Backward / Anti-Fake)
-                    if head then
-                        local offset = head.Position - hrp.Position
-                        resolvedPos = hrp.Position - Vector3.new(offset.X, -offset.Y, offset.Z)
-                        resolvedPart = head
-                    else
-                        resolvedPos = hrp.Position
-                        resolvedPart = hrp
-                    end
-                    if data then data.statusText = '已解析 [反向偏航]' end
-                elseif stage == 4 then
-                    -- Stage 4: Velocity Lead Clamped
-                    local vel = (data and data.derivedVel) or Vector3.zero
-                    resolvedPos = targetPart.Position + (vel * ping)
-                    resolvedPart = targetPart
-                    if data then data.statusText = '已解析 [提前量外推]' end
-                end
-            else
-                -- Zero misses: smart default
-                if isSpin then
-                    resolvedPos = Vector3.new(hrp.Position.X, head and head.Position.Y or (hrp.Position.Y + 1.5), hrp.Position.Z)
-                    resolvedPart = head or targetPart
-                    if data then data.statusText = '已解析 [反自旋]' end
-                elseif data and data.derivedVel.Magnitude > 12 then
-                    resolvedPos = targetPart.Position + (data.derivedVel * (ping + 0.02))
-                    resolvedPart = targetPart
-                    if data then data.statusText = '已解析 [追踪中]' end
-                else
-                    resolvedPos = targetPart.Position
-                    resolvedPart = targetPart
-                end
-            end
-        end
-
-        -- Line-of-sight safety check on resolved position
-        if not hasLineOfSight(origin, resolvedPos, targetPlayer) then
-            resolvedPos = targetPart.Position
-            resolvedPart = targetPart
-        end
-
-        if data and Toggles.ResolverLog and Toggles.ResolverLog.Value then
-            if (data.isSpinbot or (data.missCount or 0) > 0) and (tick() - (data.lastNotify or 0)) > 6 then
-                data.lastNotify = tick()
-                pcall(function()
-                    Library:Notify(string.format('[解析] %s → %s', targetPlayer.DisplayName or targetPlayer.Name, data.statusText), 3)
-                end)
-            end
-        end
-
-        return resolvedPos, resolvedPart
-    end
-end
 
 -- Custom Crosshair
 local crosshairLines = {}
@@ -24819,7 +24505,6 @@ Toggles.FOVFill:OnChanged(function()
 end)
 
 local targetPartCache = nil
-local rageTargetPart = nil
 
 -- ====================== TARGET ESP SYSTEM (MINECRAFT STYLE) ======================
 local function getCustomOrLocal(name, absPath, fallback)
@@ -25071,8 +24756,7 @@ local function updateTargetESP(dt)
         return
     end
 
-    local targetPart = (Toggles.RageBot and Toggles.RageBot.Value and rageTargetPart and rageTargetPart.Parent and rageTargetPart)
-        or (targetPartCache and targetPartCache.Parent and targetPartCache)
+    local targetPart = (targetPartCache and targetPartCache.Parent and targetPartCache)
 
     if not targetPart then
         hideAllTargetESP()
@@ -25394,16 +25078,6 @@ local function updateTargetESP(dt)
     end
 end
 
-local rageIndicatorText = Drawing.new('Text')
-rageIndicatorText.Size = 16
-rageIndicatorText.Color = Color3.new(1, 1, 1)
-rageIndicatorText.Center = true
-rageIndicatorText.Outline = true
-rageIndicatorText.OutlineColor = Color3.new(0, 0, 0)
-rageIndicatorText.Font = 2
-rageIndicatorText.Position = Vector2.new(0, 0)
-rageIndicatorText.Visible = false
-rageIndicatorText.ZIndex = 31
 
 RunService.RenderStepped:Connect(function(dt)
     fovRotOffset = fovRotOffset + Options.FOVRotSpeed.Value * dt
@@ -25416,50 +25090,9 @@ RunService.RenderStepped:Connect(function(dt)
             updateCrosshair()
         end
     end
-    targetPartCache = (Toggles.SilentAim.Value or Toggles.RageBot.Value or (Toggles.TargetESP and Toggles.TargetESP.Value) or (Toggles.TargetHUD and Toggles.TargetHUD.Value)) and FindNearestTarget() or nil
+    targetPartCache = (Toggles.SilentAim.Value or (Toggles.TargetESP and Toggles.TargetESP.Value) or (Toggles.TargetHUD and Toggles.TargetHUD.Value)) and FindNearestTarget() or nil
     updateTargetESP(dt)
 
-    if Toggles.RageBot.Value and rageIndicatorText then
-        local mousePos = UserInputService:GetMouseLocation()
-        rageIndicatorText.Position = Vector2.new(mousePos.X, mousePos.Y + 25)
-
-        local tool = LP.Character and LP.Character:FindFirstChildOfClass('Tool')
-        local isGun = tool and (
-            tool:GetAttribute('ToolType') == 'Gun'
-            or (gunConfigs and gunConfigs[tool.Name])
-            or tool:FindFirstChild('Muzzle')
-        )
-        if tool and isGun then
-            local ammo = tool:GetAttribute('Local_CurrentAmmo') or tool:GetAttribute('CurrentAmmo') or 0
-            local isReloading = ((tool:GetAttribute('Local_ReloadSession') or 0) > 0) and (ammo <= 0)
-            if isReloading then
-                rageIndicatorText.Text = tool.Name .. "  换弹中…"
-                rageIndicatorText.Color = Color3.fromRGB(255, 200, 50)
-            else
-                local cfg = gunConfigs and gunConfigs[tool.Name]
-                local maxAmmo = tool:GetAttribute('MaxAmmo') or (cfg and cfg.maxAmmo) or 0
-                local stored = tool:GetAttribute('StoredAmmo')
-                if cfg and cfg.behavior == 'Sniper' and stored then
-                    rageIndicatorText.Text = tool.Name .. "  " .. ammo .. " | " .. stored
-                else
-                    rageIndicatorText.Text = tool.Name .. "  " .. ammo .. " / " .. maxAmmo
-                end
-                if ammo <= 0 then
-                    rageIndicatorText.Color = Color3.fromRGB(255, 70, 70)
-                elseif ammo <= maxAmmo * 0.25 then
-                    rageIndicatorText.Color = Color3.fromRGB(255, 200, 50)
-                else
-                    rageIndicatorText.Color = Color3.fromRGB(100, 255, 130)
-                end
-            end
-        elseif tool then
-            rageIndicatorText.Text = tool.Name
-            rageIndicatorText.Color = Color3.fromRGB(180, 180, 180)
-        else
-            rageIndicatorText.Text = "无武器"
-            rageIndicatorText.Color = Color3.fromRGB(120, 120, 120)
-        end
-    end
 end)
 
 -- ====================== PARTICLES SYSTEM (MINECRAFT STYLE) ======================
@@ -26190,9 +25823,6 @@ local oldNamecall
             if targetPartCache then
                 local targetPlayer = targetPartCache.Parent and Players.GetPlayerFromCharacter(Players, targetPartCache.Parent)
                 local aimPos = targetPartCache.Position
-                if resolveTarget and Toggles.Resolver and Toggles.Resolver.Value and targetPlayer then
-                    aimPos, targetPartCache = resolveTarget(targetPlayer, targetPartCache, args[1])
-                end
                 local dir = (aimPos - args[1]).Unit * args[2].Magnitude
                 local inVeh, veh = targetPlayer and isInVehicle(targetPlayer)
                 local origFilter = raycastParams.FilterDescendantsInstances
@@ -26877,9 +26507,14 @@ GunTracers.createTaser = function(p1, p2)
     return oldCreateTaser(p1, p2)
 end
 
--- Rage Bot (v2)
-local rageBotRunning = false
-local rageBotLastShot = 0
+-- [面包RAGE桥接] 把带自定义弹道钩子的弹道绘制暴露给 RAGE 移植块，
+-- RAGE（发包开火）也能走 视觉>弹道 的子弹弹道 / 狙击弹道 / 电击枪弹道渲染
+_G.WXGunTracers = {
+    createBullet = GunTracers.createBullet,
+    createSniper = GunTracers.createSniper,
+    createTaser = GunTracers.createTaser,
+}
+
 
 local calculateModifiedFireRate
 
@@ -27639,8 +27274,6 @@ local function hookDamageTracker(player)
                     or (lastShotInfo.targetPlayer == player and (now - lastShotInfo.tick) <= 1.0)
 
                 if isOurHit then
-                    if _G.WXAntiDodge then pcall(_G.WXAntiDodge.OnHit, player) end
-                    if _G.BoarsResolverConfirmHit then pcall(_G.BoarsResolverConfirmHit, player) end
                     local isKill = (newHealth <= 0 and prevHealth > 0)
                     if isKill and Toggles.Killsound and Toggles.Killsound.Value then
                         if not hum:GetAttribute('KillSoundFired') then
@@ -27787,56 +27420,6 @@ local function isPlayerTased(player)
     return false
 end
 
--- Threat classification: Lethal threat vs Ordinary inmate
-local function isLethalThreat(targetPlayer)
-    if targetPlayer == LP then return false end
-
-    -- 白名单 / 黑名单过滤：白名单永不打，黑名单只打名单里的人
-    if WXTargetFilterAllow and not WXTargetFilterAllow(targetPlayer) then return false end
-    if not isAlive(targetPlayer) then
-        -- 反自动躲避：无敌目标仍算威胁（锁定但不开火），什么时候打交给开火门控
-        local lockable = _G.WXAntiDodge and _G.WXAntiDodge.IsLockable and _G.WXAntiDodge.IsLockable(targetPlayer)
-        if not lockable then return false end
-    end
-    if not isAlive(LP) then return false end
-
-    -- 队伍检测：同队 / 同职务（含未同步的阵营）一律不视为可攻击目标
-    if Toggles.RageTeamCheck and Toggles.RageTeamCheck.Value and WXTeam.IsTeammate(targetPlayer, true) then
-        return false
-    end
-
-    local myTeam = LP.Team
-    local theirTeam = targetPlayer.Team
-    if myTeam == theirTeam then return false end
-
-    if myTeam == Teams.Guards then
-        if theirTeam == Teams.Criminals or (theirTeam and theirTeam.Name == 'Criminals') then
-            return true
-        end
-        if theirTeam == Teams.Inmates and targetPlayer.Character and targetPlayer.Character:GetAttribute('Hostile') then
-            return true
-        end
-        return false
-    elseif myTeam == Teams.Criminals then
-        if theirTeam == Teams.Guards then
-            return true
-        end
-        if theirTeam == Teams.Inmates then
-            local attackInmates = (Toggles.RageBotTargetInmatesAsCrim and Toggles.RageBotTargetInmatesAsCrim.Value)
-            return attackInmates == true
-        end
-        return true
-    else
-        if theirTeam == Teams.Guards then
-            return true
-        end
-        if theirTeam == Teams.Criminals then
-            local attackCrims = (Toggles.RageBotTargetInmatesAsCrim and Toggles.RageBotTargetInmatesAsCrim.Value)
-            return attackCrims == true
-        end
-        return true
-    end
-end
 
 local knownGunNames = {
     ['AK-47']=true, ['M4A1']=true, ['MP5']=true, ['M9']=true,
@@ -27844,316 +27427,8 @@ local knownGunNames = {
     ['FAL']=true, ['Taser']=true,
 }
 
-local function getInventoryGun(name)
-    if LP.Character then
-        local t = LP.Character:FindFirstChild(name)
-        if t and t:IsA('Tool') then return t end
-    end
-    local bp = LP:FindFirstChildOfClass('Backpack') or LP:FindFirstChild('Backpack')
-    if bp then
-        local t = bp:FindFirstChild(name)
-        if t and t:IsA('Tool') then return t end
-    end
-    return nil
-end
 
-local function canBeDamaged(targetPlayer)
-    return isLethalThreat(targetPlayer)
-end
 
--- Quick threat checks
-local function findQuickLethalThreat()
-    local root = LP.Character and LP.Character:FindFirstChild('HumanoidRootPart')
-    if not root then return nil end
-    local myPos = root.Position
-    local origin = getLagCompensatedOrigin()
-    for _, p in Players:GetPlayers() do
-        if isLethalThreat(p) then
-            local char = p.Character
-            local hrp = char and char:FindFirstChild('HumanoidRootPart')
-            local head = char and char:FindFirstChild('Head')
-            if hrp then
-                local dist = (hrp.Position - myPos).Magnitude
-                if dist <= 1200 then
-                    if hasLineOfSight(origin, hrp.Position, p) or (head and hasLineOfSight(origin, head.Position, p)) then
-                        return p
-                    end
-                end
-            end
-        end
-    end
-    return nil
-end
-
--- Auto Detect Cheaters Background Engine
-do
-    local playerTrack = {}
-    local cheaterRayParams = RaycastParams.new()
-    cheaterRayParams.FilterType = Enum.RaycastFilterType.Exclude
-    cheaterRayParams.IgnoreWater = true
-
-    task.spawn(function()
-        while true do
-            task.wait(0.25)
-            if Toggles.AutoDetectCheaters and Toggles.AutoDetectCheaters.Value then
-                local now = tick()
-                local myChar = LP.Character
-                for _, p in ipairs(Players:GetPlayers()) do
-                    if p ~= LP and p.Parent == Players then
-                        local char = p.Character
-                        local hrp = char and char:FindFirstChild('HumanoidRootPart')
-                        local hum = char and char:FindFirstChildOfClass('Humanoid')
-
-                        if hrp and hum and hum.Health > 0 and isAlive(p) then
-                            local inVeh = isInVehicle(p)
-                            local pos = hrp.Position
-                            local vel = hrp.AssemblyLinearVelocity or hrp.Velocity
-
-                            local track = playerTrack[p]
-                            if not track or track.char ~= char then
-                                track = {
-                                    char = char,
-                                    lastPos = pos,
-                                    lastTick = now,
-                                    airTime = 0,
-                                    speedStrikes = 0,
-                                    lastNotify = 0,
-                                    wasInVeh = inVeh,
-                                }
-                                playerTrack[p] = track
-                            else
-                                local dt = now - track.lastTick
-                                if dt >= 0.15 and dt <= 1.5 then
-                                    local flagReason = nil
-
-                                    -- 1. Void / Underground godmode check
-                                    if pos.Y < -65 then
-                                        flagReason = '虚空 / 地下绕过'
-                                    end
-
-                                    -- 2. Teleportation check (instant distance skip)
-                                    local totalDist = (pos - track.lastPos).Magnitude
-                                    if not flagReason and not inVeh and not track.wasInVeh and pos.Y > -50 and track.lastPos.Y > -50 then
-                                        if totalDist > 140 and dt <= 0.6 then
-                                            flagReason = '瞬移'
-                                        end
-                                    end
-
-                                    -- 3. Speedhack check (horizontal displacement speed > 110 studs/s)
-                                    if not flagReason and not inVeh and not track.wasInVeh then
-                                        local horizDist = Vector2.new(pos.X - track.lastPos.X, pos.Z - track.lastPos.Z).Magnitude
-                                        local horizSpeed = horizDist / dt
-                                        if horizSpeed > 110 then
-                                            track.speedStrikes = track.speedStrikes + 1
-                                            if track.speedStrikes >= 2 or horizSpeed > 160 then
-                                                flagReason = '加速（' .. math.floor(horizSpeed) .. ' 格/秒）'
-                                            end
-                                        else
-                                            track.speedStrikes = math.max(0, track.speedStrikes - 1)
-                                        end
-                                    end
-
-                                    -- 4. Air Fly / Zero-G Hover check
-                                    if not flagReason and not inVeh and pos.Y > -30 then
-                                        local filterList = { char }
-                                        if myChar then table.insert(filterList, myChar) end
-                                        cheaterRayParams.FilterDescendantsInstances = filterList
-                                        local groundRay = Workspace:Raycast(pos, Vector3.new(0, -32, 0), cheaterRayParams)
-                                        if not groundRay then
-                                            if vel.Y > -8 then
-                                                track.airTime = track.airTime + dt
-                                                if track.airTime >= 2.5 then
-                                                    flagReason = '飞行 / 空中悬停'
-                                                end
-                                            else
-                                                track.airTime = 0
-                                            end
-                                        else
-                                            track.airTime = 0
-                                        end
-                                    else
-                                        track.airTime = 0
-                                    end
-
-                                    -- Flagging and Notification
-                                    if flagReason then
-                                        local isNew = not detectedCheaters[p]
-                                        detectedCheaters[p] = { reason = flagReason, time = now }
-                                        if (isNew or (now - track.lastNotify) > 15) and Toggles.CheaterNotify and Toggles.CheaterNotify.Value then
-                                            track.lastNotify = now
-                                            pcall(function()
-                                                Library:Notify(string.format('[检测到脚本] %s：%s', p.DisplayName or p.Name, flagReason), 5)
-                                            end)
-                                        end
-                                    end
-                                end
-
-                                track.lastPos = pos
-                                track.lastTick = now
-                                track.wasInVeh = inVeh
-                            end
-                        end
-                    end
-                end
-            end
-        end
-    end)
-
-    Players.PlayerRemoving:Connect(function(p)
-        detectedCheaters[p] = nil
-        playerTrack[p] = nil
-    end)
-
-    if Toggles.AutoDetectCheaters then
-        Toggles.AutoDetectCheaters:OnChanged(function()
-            if not Toggles.AutoDetectCheaters.Value then
-                table.clear(detectedCheaters)
-            end
-        end)
-    end
-end
-
-local function findRageBotTargets(scanRange)
-    local root = LP.Character and LP.Character:FindFirstChild('HumanoidRootPart')
-    if not root then return nil, nil, nil end
-    local myPos = root.Position
-    local origin = getLagCompensatedOrigin()
-
-    local prioritizeCheaters = Toggles.RageBotPrioritizeCheaters and Toggles.RageBotPrioritizeCheaters.Value
-    local teamCheck = Toggles.RageTeamCheck and Toggles.RageTeamCheck.Value
-    local bestCheater, bestCheaterDist, bestCheaterPart = nil, scanRange or 1500, nil
-    local bestLethal, bestLethalDist, bestLethalPart = nil, scanRange or 1500, nil
-
-    for _, player in Players:GetPlayers() do
-        local char = player.Character
-        if teamCheck and WXTeam.IsTeammate(player, true) then
-            continue
-        end
-        if WXTargetFilterAllow and not WXTargetFilterAllow(player) then
-            continue
-        end
-        if char and (isAlive(player) or (_G.WXAntiDodge and _G.WXAntiDodge.IsLockable and _G.WXAntiDodge.IsLockable(player))) then
-            local hrp = char:FindFirstChild('HumanoidRootPart')
-            local head = char:FindFirstChild('Head')
-            if hrp then
-                local dist = (hrp.Position - myPos).Magnitude
-                local inVeh = isInVehicle(player)
-                local hrpPos = hrp.Position
-                local headPos = head and head.Position
-                local targetPart = nil
-
-                if inVeh then
-                    if headPos and hasLineOfSight(origin, headPos, player) then
-                        targetPart = head
-                    elseif hasLineOfSight(origin, hrpPos, player) then
-                        targetPart = hrp
-                    end
-                else
-                    if hasLineOfSight(origin, hrpPos, player) then
-                        targetPart = hrp
-                    elseif headPos and hasLineOfSight(origin, headPos, player) then
-                        targetPart = head
-                    end
-                end
-
-                if targetPart then
-                    local isLethal = isLethalThreat(player)
-                    local isCheater = detectedCheaters[player] ~= nil
-
-                    if prioritizeCheaters and isCheater and (isLethal or (player.Team ~= LP.Team and LP.Team ~= Teams.Guards)) then
-                        if dist < bestCheaterDist then
-                            bestCheaterDist = dist
-                            bestCheater = player
-                            bestCheaterPart = targetPart
-                        end
-                    end
-
-                    if isLethal and dist < bestLethalDist then
-                        bestLethalDist = dist
-                        bestLethal = player
-                        bestLethalPart = targetPart
-                    end
-                end
-            end
-        end
-    end
-
-    if bestCheater then
-        return bestCheater, bestCheaterDist, bestCheaterPart
-    end
-    return bestLethal, bestLethalDist, bestLethalPart
-end
-
--- 暴力模式：收集范围内所有可击杀目标（按距离排序，脚本优先）
-local function findAllRageBotTargets(scanRange)
-    local root = LP.Character and LP.Character:FindFirstChild('HumanoidRootPart')
-    if not root then return {} end
-    local myPos = root.Position
-    local origin = getLagCompensatedOrigin()
-    local prioritizeCheaters = Toggles.RageBotPrioritizeCheaters and Toggles.RageBotPrioritizeCheaters.Value
-    local isBrutal = Toggles.RageBotBrutal and Toggles.RageBotBrutal.Value
-    local teamCheck = Toggles.RageTeamCheck and Toggles.RageTeamCheck.Value
-    local results = {}
-
-    for _, player in Players:GetPlayers() do
-        local char = player.Character
-        if teamCheck and WXTeam.IsTeammate(player, true) then
-            continue
-        end
-        if WXTargetFilterAllow and not WXTargetFilterAllow(player) then
-            continue
-        end
-        if char and (isAlive(player) or (_G.WXAntiDodge and _G.WXAntiDodge.IsLockable and _G.WXAntiDodge.IsLockable(player))) then
-            local hrp = char:FindFirstChild('HumanoidRootPart')
-            local head = char:FindFirstChild('Head')
-            if hrp then
-                local dist = (hrp.Position - myPos).Magnitude
-                if dist <= (scanRange or 1500) then
-                    local inVeh = isInVehicle(player)
-                    local hrpPos = hrp.Position
-                    local headPos = head and head.Position
-                    local targetPart = nil
-
-                    if isBrutal then
-                        -- 暴力模式：爆头优先
-                        if headPos and hasLineOfSight(origin, headPos, player) then
-                            targetPart = head
-                        elseif hasLineOfSight(origin, hrpPos, player) then
-                            targetPart = hrp
-                        end
-                    elseif inVeh then
-                        if headPos and hasLineOfSight(origin, headPos, player) then
-                            targetPart = head
-                        elseif hasLineOfSight(origin, hrpPos, player) then
-                            targetPart = hrp
-                        end
-                    else
-                        if hasLineOfSight(origin, hrpPos, player) then
-                            targetPart = hrp
-                        elseif headPos and hasLineOfSight(origin, headPos, player) then
-                            targetPart = head
-                        end
-                    end
-
-                    if targetPart and (isLethalThreat(player) or (prioritizeCheaters and detectedCheaters[player] ~= nil)) then
-                        table.insert(results, { player = player, dist = dist, part = targetPart })
-                    end
-                end
-            end
-        end
-    end
-
-    table.sort(results, function(a, b)
-        if prioritizeCheaters then
-            local ac = detectedCheaters[a.player] ~= nil
-            local bc = detectedCheaters[b.player] ~= nil
-            if ac ~= bc then return ac end
-        end
-        return a.dist < b.dist
-    end)
-
-    return results
-end
 
 local lastShotTick = 0
 
@@ -28220,7 +27495,7 @@ end
 local function fire(tool, targetPart, cfg, instant)
     local char = LP.Character
     local hum = char and char:FindFirstChildOfClass('Humanoid')
-    if (Toggles.RageBotDisableInVehicle == nil or Toggles.RageBotDisableInVehicle.Value) and (isInVehicle(LP) or (hum and hum.SeatPart)) then
+    if isInVehicle(LP) or (hum and hum.SeatPart) then
         return false
     end
 
@@ -28240,9 +27515,6 @@ local function fire(tool, targetPart, cfg, instant)
     local targetPos = targetPart.Position
     local targetPlayer = Players:GetPlayerFromCharacter(targetPart.Parent)
 
-    if resolveTarget and Toggles.Resolver and Toggles.Resolver.Value and targetPlayer then
-        targetPos, targetPart = resolveTarget(targetPlayer, targetPart, origin)
-    end
 
     if not hasLineOfSight(origin, targetPos, targetPlayer) then
         if targetPlayer and targetPlayer.Character then
@@ -28259,12 +27531,6 @@ local function fire(tool, targetPart, cfg, instant)
         end
     end
 
-    -- 反自动躲避：被标记为自动躲避的目标按实测速度补提前量（视线判断用真实位置，只偏移命中点）
-    if targetPlayer and _G.WXAntiDodge
-        and not (Toggles.Resolver and Toggles.Resolver.Value) then
-        local lead = _G.WXAntiDodge.GetLeadOffset(targetPlayer, getNetworkPingSeconds())
-        if lead then targetPos = targetPos + lead end
-    end
 
     local shootOrigin = origin
 
@@ -28276,19 +27542,11 @@ local function fire(tool, targetPart, cfg, instant)
     -- 服务端在同一帧内逐条射线结算，等于「一包多杀」，且没有包间延迟。
     local projectiles = cfg.projectiles or 1
     local extraBullets = 0
-    if Toggles.RageMultiPacket and Toggles.RageMultiPacket.Value then
-        extraBullets = extraBullets + math.floor((Options.RageMultiPacketCount and Options.RageMultiPacketCount.Value) or 3) - 1
-    end
     if Toggles.DoubleTap and Toggles.DoubleTap.Value then
         local dtMode = (Options.DoubleTapWeapon and Options.DoubleTapWeapon.Value) or 'Remington 870 Only'
         if dtMode == 'All Guns' or (tool and tool.Name == 'Remington 870') then
             extraBullets = extraBullets + 1
         end
-    end
-    -- 反自动躲避：无敌刚结束的那一发直接打包补枪，一次 FireServer 全送出去
-    if targetPlayer and _G.WXAntiDodge then
-        local penalty = _G.WXAntiDodge.TakePenaltyShots(targetPlayer)
-        if penalty > 0 then extraBullets = extraBullets + penalty end
     end
     -- 单包上限：超过 12 条射线服务端容易判定异常包直接丢弃，反而一发不中
     extraBullets = math.clamp(extraBullets, 0, math.max(0, 12 - projectiles))
@@ -28301,13 +27559,8 @@ local function fire(tool, targetPart, cfg, instant)
     shootOrigin = getLagCompensatedOrigin()
 
     -- [节流防吞包] 同一把枪的出包间隔小于服务端冷却时，后续包会被排队或丢弃。
-    -- 普通模式 fireRate 本身就是间隔；暴力模式保留 RageBrutalDelay 的节奏，
-    -- 但叠加「ping 自适应最低间隔」（ping 越高自动放慢），宁可慢一点也不发空包。
+    -- 叠加「ping 自适应最低间隔」（ping 越高自动放慢），宁可慢一点也不发空包。
     local minInterval = cfg.fireRate or 0.1
-    if Toggles.RageBotBrutal and Toggles.RageBotBrutal.Value and Toggles.RageBot and Toggles.RageBot.Value then
-        minInterval = (Options.RageBrutalDelay and Options.RageBrutalDelay.Value) or 0.01
-        minInterval = math.max(minInterval, math.max(getNetworkPingSeconds() * 0.4, 0.03))
-    end
     local waitMore = ((_G.WXRagePacket.clock[tool] or 0) + minInterval) - tick()
     if waitMore > 0 then
         task.wait(waitMore)
@@ -28328,10 +27581,6 @@ local function fire(tool, targetPart, cfg, instant)
     isRageFiring = true
     pcall(function() ShootEvent:FireServer(t) end)
     isRageFiring = false
-    -- 反躲避：记录这次出包，用于判定「空枪 / 受击瞬间位移」
-    if targetPlayer and _G.WXAntiDodge then
-        pcall(_G.WXAntiDodge.OnShot, targetPlayer)
-    end
     -- 命中粒子已由下面的 GunTracers.createXxx 在 isOurBullet 分支内触发，
     -- 这里再调一次 = 每发凭空多生成一份粒子（默认 15 个 Part）
 
@@ -28387,9 +27636,7 @@ local function fire(tool, targetPart, cfg, instant)
     end
 
     local waitDelay = cfg.fireRate
-    if Toggles.RageBotBrutal and Toggles.RageBotBrutal.Value and Toggles.RageBot and Toggles.RageBot.Value then
-        waitDelay = 0.001
-    elseif Toggles.FireRateChanger and Toggles.FireRateChanger.Value and (Toggles.FireRateApplyRage == nil or Toggles.FireRateApplyRage.Value) then
+    if Toggles.FireRateChanger and Toggles.FireRateChanger.Value and (Toggles.FireRateApplyRage == nil or Toggles.FireRateApplyRage.Value) then
         waitDelay = calculateModifiedFireRate(tool.Name, cfg.fireRate)
     end
     -- instant = 暴力模式清场：这一发不占用帧时间，由外层循环统一控制节奏，
@@ -28999,122 +28246,6 @@ task.spawn(function()
 end)
 
 
-
-local function getAllInventoryGuns()
-    local guns = {}
-    local seen = {}
-    if LP.Character then
-        for _, item in LP.Character:GetChildren() do
-            if item:IsA('Tool') and (knownGunNames[item.Name] or item:GetAttribute('ToolType') == 'Gun') then
-                if not seen[item] then
-                    seen[item] = true
-                    table.insert(guns, { tool = item, equipped = true })
-                end
-            end
-        end
-    end
-    local bp = LP:FindFirstChildOfClass('Backpack') or LP:FindFirstChild('Backpack')
-    if bp then
-        for _, item in bp:GetChildren() do
-            if item:IsA('Tool') and (knownGunNames[item.Name] or item:GetAttribute('ToolType') == 'Gun') then
-                if not seen[item] then
-                    seen[item] = true
-                    table.insert(guns, { tool = item, equipped = false })
-                end
-            end
-        end
-    end
-    return guns
-end
-
-local function equipGun(tool)
-    if not tool or not tool.Parent then return false end
-    if tool.Parent == LP.Character then return true end
-    local hum = LP.Character and LP.Character:FindFirstChildOfClass('Humanoid')
-    if hum then
-        hum:EquipTool(tool)
-        return true
-    end
-    return false
-end
-
-local function unequipGuns()
-    local hum = LP.Character and LP.Character:FindFirstChildOfClass('Humanoid')
-    if hum then
-        hum:UnequipTools()
-    end
-end
-
-local function scoreLethalGun(tool, dist, isCurrentlyEquipped)
-    local cfg = getConfig(tool)
-    if not cfg then return -100 end
-    if tool.Name == 'Taser' then return -100 end
-    if dist > (cfg.range or 1100) then return -100 end
-
-    local curAmmo = tool:GetAttribute('Local_CurrentAmmo') or tool:GetAttribute('CurrentAmmo') or 0
-    local isReloading = ((tool:GetAttribute('Local_ReloadSession') or 0) > 0) and (curAmmo <= 0)
-
-    local score = 100
-
-    -- Heavy penalty if out of ammo or reloading
-    if curAmmo <= 0 or isReloading then
-        score = score - 70
-    end
-
-    -- Distance matching
-    if tool.Name == 'Remington 870' then
-        if dist <= 65 then
-            score = score + 90
-        elseif dist <= 120 then
-            score = score + 45
-        elseif dist <= 250 then
-            score = score + 10
-        else
-            score = score - 30
-        end
-    elseif tool.Name == 'AK-47' or tool.Name == 'M4A1' or tool.Name == 'FAL' or tool.Name == 'MP5' then
-        score = score + 65
-        if dist > 60 and dist <= 350 then
-            score = score + 30
-        end
-    elseif tool.Name == 'M700' then
-        if dist > 250 then
-            score = score + 70
-        else
-            score = score + 15
-        end
-    elseif tool.Name == 'Revolver' then
-        score = score + 35
-    elseif tool.Name == 'M9' then
-        score = score + 25
-    else
-        score = score + 20
-    end
-
-    if isCurrentlyEquipped and curAmmo > 0 then
-        score = score + 15
-    end
-
-    return score
-end
-
-local function selectBestLethalGun(dist, currentTool)
-    local allGuns = getAllInventoryGuns()
-    local bestGun = nil
-    local bestScore = -50
-
-    for _, entry in ipairs(allGuns) do
-        local tool = entry.tool
-        local isEquipped = (tool == currentTool or entry.equipped)
-        local score = scoreLethalGun(tool, dist, isEquipped)
-        if score > bestScore then
-            bestScore = score
-            bestGun = tool
-        end
-    end
-
-    return bestGun
-end
 
 local givePlayerWeapon = nil
 local grabSpecificGuns = nil
@@ -29909,562 +29040,2774 @@ do
     end)
 end
 
--- ====================== 反自动躲避（Anti Auto Dodge） ======================
--- 对手开「无敌帧 + 自动闪避」脚本时，原来的链路有两处会直接放弃目标：
---   1) isAlive() 见到 ForceField 就返回 false，选目标阶段就把无敌玩家跳过去了；
---   2) 真锁上了也是贴脸空枪，伤害全被无敌吃掉。
--- 本引擎做三件事：
---   1) 识别无敌来源：ForceField / 角色或玩家属性 / 挂在角色下的常见无敌值；
---   2) 用「空枪 + 受击瞬间侧移 / 瞬移」识别自动躲避脚本，写进 detectedCheaters；
---   3) 无敌期间保持锁定但不开火（可选后撤规避），无敌一消失立刻补枪。
+
+
+-- ====================== 面包监狱人生 RAGE 完整移植 ======================
+-- 来源：面包监狱人生.txt —— RAGEBOT 总控 / 目标选择 / 部位选择 / 自动抓捕 / 枪械修改 / 死亡行为
+-- 适配说明：
+--   1) UI 全部挂到 Rage Tab（黑白名单之后），沿用宿主 Obsidian 组件与主题；
+--   2) 面包目标循环已接入宿主黑白名单过滤 WXTargetFilterAllow（白名单永不打 / 黑名单限定打）；
+--   3) 面包开火已接入宿主 lastShotInfo.recordAttack，击杀播报 / 命中数字 / 击杀音效照常生效；
+--   4) 整段逻辑独立编译（独立 local 预算，不影响主 chunk），失败时仅 warn 不影响其余功能。
 do
-    local AntiDodge = {
-        label = _G.WXAntiDodgeLabel,
-        data = setmetatable({}, { __mode = 'k' }),
-        evadeTarget = nil,
-        lastStatus = 0,
-        _lastText = nil,
-    }
-    _G.WXAntiDodge = AntiDodge
+	if type(_G.PLBreadRageTab) ~= 'table' then
+		warn('[RAGE] 未获取到 Rage')
+	else
+	_G.PLBreadRageCtx = {
+		Toggles = Toggles,
+		Options = Options,
+		Tab = _G.PLBreadRageTab,
+		MiscTab = _G.PLBreadMiscTab,
+		Tracer = _G.WXGunTracers,
+		ShotInfo = lastShotInfo,
+		Drop = WXDrop,
+		Filter = function(pl)
+			local ok, res = pcall(WXTargetFilterAllow, pl)
+			if not ok then return true end
+			return res ~= false
+		end,
+	}
+	if typeof(getgenv) == 'function' then pcall(function() getgenv().PLBreadRageCtx = _G.PLBreadRageCtx end) end
+	local PLBreadSource = [=====[
+--// ============================================================
+--// 面包监狱人生 RAGE —— 完整移植适配版（宿主：YZ HUB / Obsidian）
+--// UI 挂载到宿主 Rage Tab（黑白名单之后）；
+--// 目标过滤接入宿主黑白名单 WXTargetFilterAllow；
+--// 开火记录接入宿主 lastShotInfo（击杀播报 / 命中数字 / 击杀音效照常生效）。
+--// ============================================================
+local CTX = _G.PLBreadRageCtx or (typeof(getgenv) == 'function' and getgenv().PLBreadRageCtx) or {}
+local Toggles = CTX.Toggles
+local Options = CTX.Options
+local Tab = CTX.Tab
+local BreadShotInfo = CTX.ShotInfo
+local WXTargetFilterAllow = CTX.Filter
 
-    local INV_KEYS = { 'invinc', 'invulner', 'godmode', 'god_mode', 'immortal', 'nodamage', 'no_damage', 'damageimmun', 'iframe', 'i_frame', 'immun' }
-    local DODGE_KEYS = { 'dodge', 'evade', 'evasion', 'sidestep' }
-    local MAX_SCORE = 24
-
-    local function isOn()
-        local t = Toggles.AntiAutoDodge
-        return t ~= nil and t.Value == true
-    end
-
-    local function matchKey(name, keys)
-        local ln = string.lower(tostring(name))
-        for i = 1, #keys do
-            if string.find(ln, keys[i], 1, true) then return true end
-        end
-        return false
-    end
-
-    local function truthy(v)
-        if v == true then return true end
-        if type(v) == 'number' then return v > 0 end
-        return false
-    end
-
-    local function scanAttrs(obj, out)
-        local ok, attrs = pcall(function() return obj:GetAttributes() end)
-        if not ok or type(attrs) ~= 'table' then return end
-        for k, v in pairs(attrs) do
-            if matchKey(k, INV_KEYS) and truthy(v) then
-                out.inv, out.invName = true, k
-            elseif matchKey(k, DODGE_KEYS) and v == true then
-                -- 闪避标记只认布尔 true；数字型多半是冷却计时，常驻 >0 会误报
-                out.dodge = true
-            end
-        end
-    end
-
-    local function scanValues(container, out)
-        if not container then return end
-        local ok, kids = pcall(function() return container:GetChildren() end)
-        if not ok or type(kids) ~= 'table' then return end
-        for _, ch in ipairs(kids) do
-            if ch:IsA('BoolValue') or ch:IsA('NumberValue') or ch:IsA('IntValue') or ch:IsA('StringValue') then
-                if matchKey(ch.Name, INV_KEYS) and truthy(ch.Value) then
-                    out.inv, out.invName = true, ch.Name
-                elseif matchKey(ch.Name, DODGE_KEYS) and ch:IsA('BoolValue') and ch.Value then
-                    out.dodge = true
-                end
-            end
-        end
-    end
-
-    -- 返回 inv(boolean), invName(string), dodge(boolean)
-    local function readMarkers(p, char)
-        local out = { inv = false, invName = nil, dodge = false }
-        if char then
-            if char:FindFirstChildOfClass('ForceField') then
-                return true, 'ForceField', false
-            end
-            scanAttrs(char, out)
-            scanValues(char, out)
-            if not out.dodge then
-                local hum = char:FindFirstChildOfClass('Humanoid')
-                if hum then scanValues(hum, out) end
-            end
-            if out.inv then return true, out.invName, out.dodge end
-        end
-        if p then scanAttrs(p, out) end
-        return out.inv, out.invName, out.dodge
-    end
-
-    local function getState(p)
-        local s = AntiDodge.data[p]
-        if not s then
-            s = {
-                char = nil,
-                invSince = 0, invReason = nil, wasInv = false,
-                lastPos = nil, lastTick = 0, vel = nil,
-                dodgeScore = 0, dodgeFlag = false,
-                lastShotTick = 0, lastHitTick = 0,
-                pendingShotTick = 0,
-                justEndedInv = 0, penaltyShots = 0,
-                lastNotify = 0,
-            }
-            AntiDodge.data[p] = s
-        end
-        return s
-    end
-
-    local function maxHold()
-        return tonumber(Options.AntiDodgeMaxHold and Options.AntiDodgeMaxHold.Value) or 4.5
-    end
-
-    -- 无敌目标是否还值得继续锁着（超过最长等待就放掉，避免被无限无敌的挂机号拖住）
-    function AntiDodge.IsLockable(p)
-        if not isOn() or not p or p == LP then return false end
-        local char = p.Character
-        if not char then return false end
-        local hum = char:FindFirstChildOfClass('Humanoid')
-        if not hum or hum.Health <= 0 then return false end
-        local inv = readMarkers(p, char)
-        if not inv then return false end
-        local s = AntiDodge.data[p]
-        local since = (s and s.invSince and s.invSince > 0) and (tick() - s.invSince) or 0
-        return since <= maxHold()
-    end
-
-    -- 是否应该暂停开火；第二个返回值是无敌已持续秒数
-    function AntiDodge.ShouldHold(p)
-        if not isOn() or not p then return false end
-        local mode = (Options.AntiDodgeHoldMode and Options.AntiDodgeHoldMode.Value) or '停火等待（推荐）'
-        if mode == '持续尝试（不停火）' then return false end
-        local char = p.Character
-        if not char then return false end
-        local s = AntiDodge.data[p]
-        local hasFF = char:FindFirstChildOfClass('ForceField') ~= nil
-        -- 快速否定：既没力场、上一次采样也不是无敌，就不做完整扫描
-        if not hasFF and not (s and s.wasInv) then return false end
-        local hum = char:FindFirstChildOfClass('Humanoid')
-        if not hum or hum.Health <= 0 then return false end
-        local inv, name = readMarkers(p, char)
-        if not inv then return false end
-        local since = (s and s.invSince and s.invSince > 0) and (tick() - s.invSince) or 0
-        if since > maxHold() then return false end
-        if s then s.invReason = name or s.invReason end
-        return true, since
-    end
-
-    -- 无敌刚结束时的一次性补枪发数（读完即清零）
-    function AntiDodge.TakePenaltyShots(p)
-        if not p then return 0 end
-        local s = AntiDodge.data[p]
-        if not s or (s.penaltyShots or 0) <= 0 then return 0 end
-        if (tick() - (s.justEndedInv or 0)) > 0.8 then
-            s.penaltyShots = 0
-            return 0
-        end
-        local n = s.penaltyShots
-        s.penaltyShots = 0
-        return n
-    end
-
-    -- 被标记后的提前量：用实测速度外推一个 RTT + 少量提前，专治一直侧移躲枪
-    function AntiDodge.GetLeadOffset(p, ping)
-        if not isOn() or not p then return nil end
-        local leadToggle = Toggles.AntiDodgeLead
-        if leadToggle and leadToggle.Value == false then return nil end
-        local s = AntiDodge.data[p]
-        if not s or not s.dodgeFlag or not s.vel then return nil end
-        local flat = Vector3.new(s.vel.X, 0, s.vel.Z)
-        local speed = flat.Magnitude
-        if speed < 8 or speed > 120 then return nil end
-        local lead = math.clamp((ping or 0.06) + 0.05, 0.04, 0.15)
-        return flat.Unit * math.min(speed * lead, 9)
-    end
-
-    function AntiDodge.OnShot(p)
-        if not p or not isOn() then return end
-        local s = AntiDodge.data[p]
-        if not s then return end
-        local now = tick()
-        s.lastShotTick = now
-        s.pendingShotTick = now
-    end
-
-    function AntiDodge.OnHit(p)
-        local s = AntiDodge.data[p]
-        if not s then return end
-        s.lastHitTick = tick()
-        s.pendingShotTick = 0
-        s.dodgeScore = math.max(0, (s.dodgeScore or 0) - 3)
-        if s.dodgeScore < 3 then s.dodgeFlag = false end
-    end
-
-    function AntiDodge.SetStatus(text)
-        AntiDodge._lastText = text
-        local lbl = AntiDodge.label
-        if not lbl then return end
-        local now = tick()
-        if (now - (AntiDodge.lastStatus or 0)) < 0.15 then return end
-        AntiDodge.lastStatus = now
-        pcall(function() lbl:SetText(text) end)
-    end
-
-    -- 采样循环：无敌状态迁移 + 躲避特征打分
-    task.spawn(function()
-        while true do
-            task.wait(0.08)
-            if isOn() then
-                local now = tick()
-                for _, p in ipairs(Players:GetPlayers()) do
-                    if p ~= LP then
-                        local s = getState(p)
-                        local char = p.Character
-                        local hrp = char and char:FindFirstChild('HumanoidRootPart')
-                        local hum = char and char:FindFirstChildOfClass('Humanoid')
-
-                        if not char or not hrp or not hum or hum.Health <= 0 then
-                            s.wasInv, s.invSince, s.char, s.lastPos = false, 0, char, nil
-                            continue
-                        end
-
-                        if s.char ~= char then
-                            s.char = char
-                            s.lastPos = hrp.Position
-                            s.lastTick = now
-                            s.wasInv, s.invSince = false, 0
-                            s.dodgeScore, s.dodgeFlag = 0, false
-                            s.penaltyShots, s.justEndedInv = 0, 0
-                        end
-
-                        local inv, invName, dodgeMark = readMarkers(p, char)
-                        local pos = hrp.Position
-                        -- 车内目标本来就在高速移动，不能算闪避特征
-                        local inVeh = false
-                        pcall(function() inVeh = isInVehicle(p) == true end)
-
-                        if inv then
-                            if not s.wasInv then
-                                s.invSince = now
-                                s.invReason = invName
-                                s.penaltyShots = 0
-                                if Toggles.AntiDodgeNotify and Toggles.AntiDodgeNotify.Value and (now - (s.lastNotify or 0)) > 5 then
-                                    s.lastNotify = now
-                                    pcall(function()
-                                        Library:Notify(string.format('[反躲避] %s 进入无敌（%s）→ 停火等待', p.DisplayName or p.Name, tostring(invName)), 3)
-                                    end)
-                                end
-                            end
-                            s.wasInv = true
-                        elseif s.wasInv then
-                            s.justEndedInv = now
-                            s.penaltyShots = math.floor(tonumber(Options.AntiDodgeExtraFire and Options.AntiDodgeExtraFire.Value) or 3)
-                            s.invReason = nil
-                            if Toggles.AntiDodgeNotify and Toggles.AntiDodgeNotify.Value and (now - (s.lastNotify or 0)) > 3 then
-                                s.lastNotify = now
-                                pcall(function()
-                                    Library:Notify(string.format('[反躲避] %s 无敌结束 → 立即补枪', p.DisplayName or p.Name), 2.5)
-                                end)
-                            end
-                            s.wasInv = false
-                        end
-
-                        -- 空枪判定：出包后 0.45s 仍未掉血
-                        if s.pendingShotTick > 0 and (now - s.pendingShotTick) > 0.45 then
-                            s.pendingShotTick = 0
-                            if not s.wasInv and not inVeh then
-                                s.dodgeScore = math.min(MAX_SCORE, s.dodgeScore + 1)
-                            end
-                        end
-
-                        -- 受击瞬间的侧移 / 瞬移 = 自动躲避脚本的核心特征
-                        if s.lastPos then
-                            local dt = now - s.lastTick
-                            if dt > 0.02 then
-                                local delta = pos - s.lastPos
-                                local horiz = Vector2.new(delta.X, delta.Z).Magnitude
-                                local speed = horiz / dt
-                                local instVel = delta / dt
-                                s.vel = s.vel and s.vel:Lerp(instVel, 0.45) or instVel
-                                local sinceShot = now - (s.lastShotTick or 0)
-                                if not inVeh and sinceShot < 0.32 then
-                                    if horiz > 2.5 and speed > 55 then
-                                        s.dodgeScore = math.min(MAX_SCORE, s.dodgeScore + 3)
-                                    elseif horiz > 8 then
-                                        s.dodgeScore = math.min(MAX_SCORE, s.dodgeScore + 2)
-                                    end
-                                end
-                                s.lastPos, s.lastTick = pos, now
-                            end
-                        else
-                            s.lastPos, s.lastTick = pos, now
-                        end
-
-                        -- 只有已经出现空枪 / 位移特征时，闪避标记才作为加权确认，避免常驻属性误报
-                        if dodgeMark and s.dodgeScore >= 3 then
-                            s.dodgeScore = math.min(MAX_SCORE, s.dodgeScore + 1)
-                        end
-
-                        if Toggles.AntiDodgeDetect == nil or Toggles.AntiDodgeDetect.Value then
-                            if s.dodgeScore >= 6 and not s.dodgeFlag then
-                                s.dodgeFlag = true
-                                if detectedCheaters then
-                                    local isNew = detectedCheaters[p] == nil
-                                    detectedCheaters[p] = { reason = '自动躲避', time = now }
-                                    if isNew and Toggles.CheaterNotify and Toggles.CheaterNotify.Value then
-                                        pcall(function()
-                                            Library:Notify(string.format('[检测到脚本] %s：自动躲避', p.DisplayName or p.Name), 4)
-                                        end)
-                                    end
-                                end
-                            end
-                        else
-                            s.dodgeFlag = false
-                        end
-                    end
-                end
-            else
-                AntiDodge.evadeTarget = nil
-            end
-        end
-    end)
-
-    -- 「停火 + 后撤规避」：无敌期间往侧后方拉开，别站着挨打
-    RunService.Heartbeat:Connect(function()
-        if not isOn() then return end
-        local mode = (Options.AntiDodgeHoldMode and Options.AntiDodgeHoldMode.Value) or ''
-        if mode ~= '停火 + 后撤规避' then return end
-        local p = AntiDodge.evadeTarget
-        if not p then return end
-        local myChar = LP.Character
-        local myRoot = myChar and myChar:FindFirstChild('HumanoidRootPart')
-        local myHum = myChar and myChar:FindFirstChildOfClass('Humanoid')
-        local tChar = p.Character
-        local tRoot = tChar and tChar:FindFirstChild('HumanoidRootPart')
-        if not myRoot or not myHum or myHum.Health <= 0 or not tRoot then return end
-        local away = myRoot.Position - tRoot.Position
-        away = Vector3.new(away.X, 0, away.Z)
-        if away.Magnitude < 1 then return end
-        away = away.Unit
-        local right = Vector3.new(-away.Z, 0, away.X)
-        local dir = (away * 0.55 + right * 0.85)
-        if dir.Magnitude > 0.01 then
-            pcall(function() myHum:Move(dir.Unit, false) end)
-        end
-    end)
+-- 下拉框统一走宿主 WXDrop 封装（Obsidian 下拉框不支持 Default 字段，由封装补默认值）
+local AddDrop = function(id, info)
+	if type(CTX.Drop) == 'function' then
+		return CTX.Drop(Tab, id, info)
+	end
+	return Tab:AddDropdown(id, info)
 end
 
--- 目标扫描缓存：findAllRageBotTargets 会对每个玩家打 1~10 条 Raycast，
--- 100Hz 的循环里跑全图扫描，帧时间全花在选目标上。
--- fire() 里的 targetPos 是开火瞬间现取 targetPart.Position，所以缓存
--- 「打哪个部位」不影响命中，只需限制在 40ms 内复用。
-local targetCache = { list = nil, at = 0, range = 0, brutal = false }
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local lp = Players.LocalPlayer
 
-local function rageBotLoop()
-    while Toggles.RageBot.Value do
-        if not isAlive(LP) then
-            task.wait(0.2)
-            continue
-        end
-
-        local char = LP.Character
-        local hum = char and char:FindFirstChildOfClass('Humanoid')
-        if (Toggles.RageBotDisableInVehicle == nil or Toggles.RageBotDisableInVehicle.Value) and (isInVehicle(LP) or (hum and hum.SeatPart)) then
-            rageTargetPart = nil
-            task.wait(0.2)
-            continue
-        end
-
-        local curEquippedTool = LP.Character and LP.Character:FindFirstChildOfClass('Tool')
-        local isHoldingGun = curEquippedTool and (knownGunNames[curEquippedTool.Name] or curEquippedTool:GetAttribute('ToolType') == 'Gun')
-
-        local scanRange = 1500
-        if not Toggles.RageBotAutoEquip.Value then
-            if isHoldingGun then
-                local c = getConfig(curEquippedTool)
-                scanRange = (c and c.range) or 1100
-            else
-                scanRange = 0
-            end
-        end
-
-        local targets = {}
-        local brutalOn = Toggles.RageBotBrutal and Toggles.RageBotBrutal.Value
-        local nowScan = tick()
-        local cached = targetCache.list
-        local cacheValid = cached
-            and (nowScan - targetCache.at) < 0.04
-            and targetCache.range == scanRange
-            and targetCache.brutal == brutalOn
-            and cached[1] and (isAlive(cached[1].player) or (_G.WXAntiDodge and _G.WXAntiDodge.IsLockable and _G.WXAntiDodge.IsLockable(cached[1].player)))
-
-        if cacheValid then
-            targets = cached
-        else
-            if brutalOn then
-                targets = findAllRageBotTargets(scanRange)
-            else
-                local lethalTarget, lethalDist, lethalPart = findRageBotTargets(scanRange)
-                if lethalTarget then
-                    targets = { { player = lethalTarget, dist = lethalDist, part = lethalPart } }
-                end
-            end
-            targetCache.list, targetCache.at = targets, nowScan
-            targetCache.range, targetCache.brutal = scanRange, brutalOn
-        end
-
-        -- LETHAL THREAT (Criminal, Hostile Inmate, Enemy Guard)
-        if #targets > 0 then
-            local primary = targets[1]
-            local primaryOk = primary and primary.player and primary.part and primary.part.Parent
-                and (isAlive(primary.player) or (_G.WXAntiDodge and _G.WXAntiDodge.IsLockable and _G.WXAntiDodge.IsLockable(primary.player)))
-            if not primaryOk then
-                targetCache.at = 0
-                task.wait(0.01)
-                continue
-            end
-
-            -- 反自动躲避：目标在无敌帧里 → 保持锁定但一枪不打，无敌一消失立刻补枪
-            if _G.WXAntiDodge then
-                local hold, since = _G.WXAntiDodge.ShouldHold(primary.player)
-                if hold then
-                    _G.WXAntiDodge.evadeTarget = primary.player
-                    _G.WXAntiDodge.SetStatus(string.format('反躲避：%s 无敌中 %.1fs · 停火等待', primary.player.Name, since or 0))
-                    task.wait(0.02)
-                    continue
-                end
-
-                _G.WXAntiDodge.evadeTarget = nil
-
-                -- 无敌刚结束：按设置延迟一小段再出包，避免最后一帧同步没完被服务端吞掉
-                local st = _G.WXAntiDodge.data[primary.player]
-                if st and st.justEndedInv and st.justEndedInv > 0 then
-                    local delay = tonumber(Options.AntiDodgeAttackDelay and Options.AntiDodgeAttackDelay.Value) or 0
-                    if delay > 0 and (tick() - st.justEndedInv) < delay then
-                        _G.WXAntiDodge.SetStatus(string.format('反躲避：%s 无敌结束 · 准备补枪', primary.player.Name))
-                        task.wait(math.max(0.005, delay - (tick() - st.justEndedInv)))
-                    end
-                end
-            end
-
-            local activeGun = curEquippedTool
-            if Toggles.RageBotAutoEquip.Value then
-                local bestGun = selectBestLethalGun(primary.dist, curEquippedTool)
-                if bestGun then
-                    if curEquippedTool ~= bestGun then
-                        equipGun(bestGun)
-                        task.wait(0.04)
-                        activeGun = bestGun
-                    end
-                end
-            end
-
-            if not activeGun or not activeGun.Parent or (not knownGunNames[activeGun.Name] and activeGun:GetAttribute('ToolType') ~= 'Gun') or activeGun.Name == 'Taser' then
-                if Toggles.RageBotAutoWeapon.Value then
-                    local gun = findNearestGun()
-                    if gun then
-                        givePlayerWeapon(gun, false)
-                    end
-                end
-                task.wait(0.1)
-                continue
-            end
-
-            local cfg = getConfig(activeGun)
-            if not cfg then task.wait(0.05); continue end
-
-            if primary.dist > (cfg.range or 1100) then
-                task.wait(0.05)
-                continue
-            end
-
-            local curAmmo = activeGun:GetAttribute('Local_CurrentAmmo') or activeGun:GetAttribute('CurrentAmmo') or 0
-            if curAmmo > 0 and (activeGun:GetAttribute('Local_ReloadSession') or 0) > 0 then
-                activeGun:SetAttribute('Local_ReloadSession', 0)
-            end
-            local isReloading = ((activeGun:GetAttribute('Local_ReloadSession') or 0) > 0) and (curAmmo <= 0)
-
-            if isReloading then
-                task.wait(0.05)
-                continue
-            end
-
-            if curAmmo <= 0 then
-                if Toggles.RageBotAutoEquip.Value then
-                    local altGun = selectBestLethalGun(primary.dist, activeGun)
-                    local altAmmo = altGun and (altGun:GetAttribute('Local_CurrentAmmo') or altGun:GetAttribute('CurrentAmmo') or 0)
-                    if altGun and altGun ~= activeGun and altAmmo > 0 then
-                        equipGun(altGun)
-                        task.wait(0.04)
-                        continue
-                    end
-                end
-                task.spawn(doReload, activeGun, cfg)
-                task.wait(0.05)
-                continue
-            end
-
-            if cfg.chargeTime then
-                local ct = cfg.chargeTime
-                if Toggles.FireRateChanger and Toggles.FireRateChanger.Value and (Toggles.FireRateApplyRage == nil or Toggles.FireRateApplyRage.Value) then
-                    ct = calculateModifiedFireRate(activeGun.Name, ct)
-                end
-                task.wait(ct)
-            end
-
-            rageTargetPart = primary.part
-            local isBrutal = Toggles.RageBotBrutal and Toggles.RageBotBrutal.Value
-            if isBrutal then
-                -- 暴力清场：主目标 + 其余目标全部在同一帧内出包（fire 不再逐发等待），
-                -- 一个循环只睡一次，循环频率由「连射间隔」决定
-                fire(activeGun, primary.part, cfg, true)
-                if #targets > 1 then
-                    for i = 2, #targets do
-                        local tp = targets[i]
-                        if tp and tp.player and tp.part and tp.part.Parent and isAlive(tp.player) and tp.dist <= (cfg.range or 1100) then
-                            rageTargetPart = tp.part
-                            fire(activeGun, tp.part, cfg, true)
-                        end
-                    end
-                end
-                task.wait((Options.RageBrutalDelay and Options.RageBrutalDelay.Value) or 0.01)
-            else
-                fire(activeGun, primary.part, cfg)
-                task.wait(0.01)
-            end
-            continue
-
-        -- NO TARGETS FOUND
-        else
-            rageTargetPart = nil
-            if _G.WXAntiDodge then
-                _G.WXAntiDodge.evadeTarget = nil
-                _G.WXAntiDodge.SetStatus('反躲避：无目标')
-            end
-            if not isHoldingGun and Toggles.RageBotAutoWeapon.Value then
-                local gun = findNearestGun()
-                if gun then
-                    givePlayerWeapon(gun, false)
-                end
-            end
-            task.wait(0.05)
-            continue
-        end
-    end
-    rageTargetPart = nil
-    rageBotRunning = false
+-- 指定容器挂下拉框（自动抓捕 UI 已迁移到 杂项 页的独立 Groupbox）
+-- 注意：本块必须位于 local lp 声明之后，否则函数体内的 lp 会被解析为全局 nil
+local AddDropOn = function(container, id, info)
+	if type(CTX.Drop) == 'function' then
+		return CTX.Drop(container, id, info)
+	end
+	return container:AddDropdown(id, info)
 end
 
--- Ragebot Indicator
-Toggles.RageBot:OnChanged(function()
-    if Toggles.RageBot.Value and not rageBotRunning then
-        rageBotRunning = true
-        task.spawn(rageBotLoop)
-    elseif not Toggles.RageBot.Value then
-        targetCache.at = 0
-    end
-    rageIndicatorText.Visible = Toggles.RageBot.Value
+local MiscTab = CTX.MiscTab
+local BreadTracers = CTX.Tracer
+
+-- 弹道视觉起点：优先当前装备枪的 Muzzle，没有则回退开火 origin
+-- 内部自带 pcall：任何异常都返回 fallback，绝不在开火循环里抛错
+local function tracerOrigin(fallback)
+	local ok, pos = pcall(function()
+		local char = lp.Character
+		local tool = char and char:FindFirstChildOfClass("Tool")
+		local muzzle = tool and tool:FindFirstChild("Muzzle")
+		if muzzle and muzzle:IsA("BasePart") then
+			return muzzle.Position
+		end
+		return fallback
+	end)
+	if ok and pos then
+		return pos
+	end
+	return fallback
+end
+
+-- RAGE 开火弹道：走宿主 GunTracers（子弹弹道 / 狙击弹道 / 电击枪弹道渲染，受 视觉>弹道 设置控制；
+-- 未开启自定义弹道时回退游戏原生弹道）。内部 pcall 保护，不影响开火本身
+local function drawShotTracer(from, to, behavior)
+	if not (BreadTracers and from and to) then
+		return
+	end
+	pcall(function()
+		if behavior == "Taser" then
+			BreadTracers.createTaser(from, to)
+		elseif behavior == "Sniper" then
+			BreadTracers.createSniper(from, to)
+		else
+			BreadTracers.createBullet(from, to)
+		end
+	end)
+end
+
+local gunRemotes = ReplicatedStorage:WaitForChild("GunRemotes", 15)
+local shootEvent = gunRemotes and gunRemotes:WaitForChild("ShootEvent", 15)
+local funcReload = gunRemotes and gunRemotes:WaitForChild("FuncReload", 15)
+
+local RANGE = 250
+local HL_HOLD = 0.5
+
+local T_GUARD = "警卫"
+local T_INMATE = "普通囚犯"
+local T_HOSTILE = "危险囚犯"
+local T_TRESPASS = "越界囚犯"
+local T_CRIMINAL = "罪犯"
+local TYPE_VALUES = { T_GUARD, T_INMATE, T_HOSTILE, T_TRESPASS, T_CRIMINAL }
+
+local PART_VALUES = { "头", "胸", "左手", "右手", "左脚", "右脚" }
+local PART_MAP = {
+	["头"] = { "Head" },
+	["胸"] = { "Torso", "UpperTorso", "LowerTorso", "HumanoidRootPart" },
+	["左手"] = { "Left Arm", "LeftUpperArm", "LeftLowerArm", "LeftHand" },
+	["右手"] = { "Right Arm", "RightUpperArm", "RightLowerArm", "RightHand" },
+	["左脚"] = { "Left Leg", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot" },
+	["右脚"] = { "Right Leg", "RightUpperLeg", "RightLowerLeg", "RightFoot" },
+}
+
+local GUN_NAME_LIST = { "AK-47", "FAL", "M4A1", "M9", "MP5", "Remington 870", "M700", "Revolver" }
+
+local PART_RANK = { ["头"] = 6, ["胸"] = 5, ["左手"] = 4, ["右手"] = 4, ["左脚"] = 3, ["右脚"] = 3 }
+
+local PROBE_GRID = {}
+for dx = -1, 1 do
+	for dy = -1, 1 do
+		for dz = -1, 1 do
+			PROBE_GRID[#PROBE_GRID + 1] = { dx = dx, dy = dy, dz = dz, d2 = dx * dx + dy * dy + dz * dz }
+		end
+	end
+end
+table.sort(PROBE_GRID, function(a, b)
+	if a.d2 ~= b.d2 then
+		return a.d2 < b.d2
+	end
+	if a.dy ~= b.dy then
+		return a.dy < b.dy
+	end
+	if a.dx ~= b.dx then
+		return a.dx < b.dx
+	end
+	return a.dz < b.dz
 end)
+
+local rcParams = RaycastParams.new()
+pcall(function()
+	rcParams.CollisionGroup = "ClientBullet"
+end)
+	Tab:AddDivider()
+	Tab:AddLabel('ragebot')
+Tab:AddToggle("PL_Master", {
+	Text = "总开关",
+	Default = false,
+	Tooltip = "开启后自动向附近符合条件的目标发送完整伤害包并消耗子弹",
+})
+
+Tab:AddToggle("PL_AutoSwap", {
+	Text = "自动切枪",
+	Default = true,
+	Tooltip = "只在对人开火时生效：手上没枪但有目标立刻从背包装备；当前枪打空/弹药不够本轮立即切下一把有子弹的枪；所有枪都没子弹时停手不再切，交给自动换弹或手动换弹",
+})
+
+Tab:AddToggle("PL_AutoReload", {
+	Text = "自动换弹",
+	Default = false,
+	Tooltip = "总开关开着且连续空闲有设定秒数没有目标可打时，自动逐把给背包里的枪换弹，换完一把隔设定时间换下一把，直到全部换完",
+})
+
+Tab:AddSlider("PL_ReloadIdle", {
+	Text = "空闲触发换弹",
+	Default = 3,
+	Min = 0.5,
+	Max = 30,
+	Rounding = 2,
+	Suffix = " 秒",
+	AllowRightClickInput = true,
+	Tooltip = "多久没有目标攻击就自动开始换弹",
+})
+
+Tab:AddSlider("PL_ReloadGap", {
+	Text = "换下一把间隔",
+	Default = 0.5,
+	Min = 0,
+	Max = 5,
+	Rounding = 2,
+	Suffix = " 秒",
+	AllowRightClickInput = true,
+	Tooltip = "一把枪换完弹后等这么久再换下一把枪，直到全部换完",
+})
+
+Tab:AddToggle("PL_Visual", {
+	Text = "锁定可视化",
+	Default = false,
+	Tooltip = "真正向某个目标开火时把他高亮出来 停火后自动消失",
+})
+
+Tab:AddSlider("PL_Rate", {
+	Text = "发包间隔",
+	Default = 0.1,
+	Min = 0,
+	Max = 10,
+	Rounding = 3,
+	Suffix = " 秒",
+	AllowRightClickInput = true,
+	Tooltip = "每隔多少秒发一轮包 0 = 每帧都发 支持 0.001 秒精度",
+})
+
+Tab:AddSlider("PL_Burst", {
+	Text = "每轮包数",
+	Default = 1,
+	Min = 1,
+	Max = 20,
+	Rounding = 0,
+	Suffix = " 个",
+	Tooltip = "每轮同时发多少个相同的伤害包 叠加伤害 受当前弹药数限制",
+})
+	Tab:AddDivider()
+	Tab:AddLabel('目标')
+Tab:AddSlider("PL_Range", {
+	Text = "最远索敌距离",
+	Default = 2000,
+	Min = 1,
+	Max = 99999,
+	Rounding = 0,
+	Suffix = " 米",
+	AllowRightClickInput = true,
+	Tooltip = "只搜索这个距离内的目标（3D 直线距离，包含高度）默认 2000，最高 99999",
+})
+
+AddDrop("PL_TargetMode", {
+	Text = "目标选择模式",
+	Values = { "自行选择", "自适应" },
+	Default = "自适应",
+	Multi = false,
+	Tooltip = "自行选择=按\"自行选择目标\"勾选；自适应=自动识别自身阵营：警察用\"警察阵营目标选择\"，囚犯/罪犯固定打警卫",
+})
+
+AddDrop("PL_Types", {
+	Text = "自行选择目标",
+	Values = TYPE_VALUES,
+	Default = { T_HOSTILE, T_TRESPASS, T_CRIMINAL },
+	Multi = true,
+	Tooltip = "仅\"自行选择\"模式下生效 勾选哪种就打哪种：普通囚犯=无状态 危险囚犯=头顶Hostile 越界囚犯=头顶Trespassing",
+})
+
+AddDrop("PL_CopTargets", {
+	Text = "警察阵营目标选择",
+	Values = { T_HOSTILE, T_TRESPASS, T_INMATE, T_CRIMINAL },
+	Default = { T_HOSTILE, T_CRIMINAL },
+	Multi = true,
+	Tooltip = "仅\"自适应\"模式且自身是警察时生效 可多选；自身是囚犯/罪犯时固定打警卫 无需调整",
+})
+
+Tab:AddToggle("PL_WallCheck", {
+	Text = "隔墙检测",
+	Default = true,
+	Tooltip = "开启=有墙挡住就不打；关闭=无视墙体直接命中目标",
+})
+
+AddDrop("PL_Priority", {
+	Text = "优先目标",
+	Values = { "距离最近", "血量最少", "距离屏幕中心最近" },
+	Default = "距离最近",
+	Multi = false,
+	Tooltip = "多个目标同时可选时 先打哪一个",
+})
+	Tab:AddDivider()
+	Tab:AddLabel('部位选择')
+AddDrop("PL_Mode", {
+	Text = "锁定模式",
+	Values = { "直接锁定", "漏打锁定" },
+	Default = "直接锁定",
+	Multi = false,
+	Tooltip = "直接锁定=按\"直接锁定部位选择\"发；漏打锁定=按 hitbox 探测点找出暴露部位再打",
+})
+
+AddDrop("PL_Part", {
+	Text = "直接锁定部位选择",
+	Values = PART_VALUES,
+	Default = "头",
+	Multi = false,
+	Tooltip = "直接锁定模式下伤害包 hitInst 指向目标该部位 头=Head 胸=Torso 左右手脚同理",
+})
+
+Tab:AddSlider("PL_Prec", {
+	Text = "漏打精准度",
+	Default = 1,
+	Min = 1,
+	Max = 27,
+	Rounding = 0,
+	Suffix = " 点",
+	Tooltip = "每个部位的探测点数 3x3x3 网格 1=只测中心 27=测满全部点 拉高后能发现边缘露出的部位",
+})
+
+AddDrop("PL_PartSel", {
+	Text = "漏打部位选择",
+	Values = { "伤害最高", "伤害最低", "头", "胸", "左手", "右手", "左脚", "右脚" },
+	Default = "伤害最高",
+	Multi = false,
+	Tooltip = "漏打模式下每轮完整扫描后选哪个部位 伤害排序 头>胸>手>脚；指定肢体没暴露时回退伤害最高",
+})
+	Tab:AddDivider()
+-- ===== 自动抓捕（已从 Rage 标签页迁移到 杂项 标签页）=====
+local CaptureGroup = nil
+if type(MiscTab) == 'table' and type(MiscTab.AddLeftGroupbox) == 'function' then
+	local okGroup, group = pcall(MiscTab.AddLeftGroupbox, MiscTab, '自动抓捕')
+	if okGroup and group then
+		CaptureGroup = group
+	end
+end
+if not CaptureGroup then
+	-- 兜底：杂项页不可用时挂回 Rage 页，保证功能不丢失
+	CaptureGroup = Tab
+end
+CaptureGroup:AddLabel('自动抓捕（杂项页）')
+CaptureGroup:AddToggle("PL_Capture", {
+	Text = "自动抓捕总开关",
+	Default = false,
+	Tooltip = "独立于暴力功能 目标进入抓捕距离后：自动切电击枪电倒 → 切手铐上铐 → 切回指定武器",
+})
+
+local function scanGunNames()
+	local seen, list = {}, {}
+	local function scan(container)
+		if not container then
+			return
+		end
+		for _, c in ipairs(container:GetChildren()) do
+			if c:IsA("Tool") and c:GetAttribute("ToolType") == "Gun" and c:GetAttribute("Behavior") ~= "Taser" then
+				if not seen[c.Name] then
+					seen[c.Name] = true
+					list[#list + 1] = c.Name
+				end
+			end
+		end
+	end
+	scan(lp.Character)
+	scan(lp:FindFirstChildOfClass("Backpack"))
+	table.sort(list)
+	if #list == 0 then
+		list[1] = "自动选择"
+	end
+	return list
+end
+
+local gunNamesInit = scanGunNames()
+local ReturnGunDropdown = AddDropOn(CaptureGroup, "PL_ReturnGun", {
+	Text = "切回武器",
+	Values = gunNamesInit,
+	Default = gunNamesInit[1],
+	Multi = false,
+	Tooltip = "铐上之后自动切回这把枪 列表取自当前背包里的全部枪 选中的枪找不到时回退第一把可用主武器",
+})
+
+AddDropOn(CaptureGroup, "PL_CaptureTargets", {
+	Text = "抓捕目标",
+	Values = { T_INMATE, T_HOSTILE, T_TRESPASS, T_CRIMINAL },
+	Default = { T_HOSTILE, T_TRESPASS, T_CRIMINAL },
+	Multi = true,
+	Tooltip = "仅用于自动抓捕 勾选哪种就抓捕哪种：普通囚犯 / 危险囚犯/ 越界囚犯 / 罪犯 与暴力功能的目标选择互不影响",
+})
+
+AddDropOn(CaptureGroup, "PL_TaserAct", {
+	Text = "电击枪行为",
+	Values = { "自动电击", "只切枪", "关闭" },
+	Default = "自动电击",
+	Multi = false,
+	Tooltip = "自动电击=切枪并直接发包电击；只切枪=只装备电击枪不发射；关闭=跳过电击阶段",
+})
+
+AddDropOn(CaptureGroup, "PL_CuffAct", {
+	Text = "手铐行为",
+	Values = { "自动上铐", "只切手铐", "关闭" },
+	Default = "自动上铐",
+	Multi = false,
+	Tooltip = "自动上铐=切手铐并远程 InvokeServer(目标,1) 尝试上铐；只切手铐=只装备不调用；关闭=跳过上铐",
+})
+
+CaptureGroup:AddSlider("PL_CaptureRange", {
+	Text = "抓捕距离",
+	Default = 52,
+	Min = 1,
+	Max = 57,
+	Rounding = 0,
+	Suffix = " 格",
+	AllowRightClickInput = true,
+	Tooltip = "目标进入多少格内开始自动抓捕 默认 52（电击枪 Range） 上限 57（Range+5 移动端门槛）",
+})
+	Tab:AddDivider()
+	Tab:AddLabel('枪械修改')
+Tab:AddToggle("PL_NoSpread", {
+	Text = "无散布",
+	Default = false,
+	Tooltip = "把枪的 SpreadRadius 归零 手动开枪子弹沿准心直线飞出",
+})
+
+Tab:AddToggle("PL_FireRateOn", {
+	Text = "射速修改",
+	Default = false,
+	Tooltip = "启用下面的射速滑块 改写枪的 FireRate",
+})
+
+Tab:AddSlider("PL_FireRate", {
+	Text = "射速",
+	Default = 0.05,
+	Min = 0.001,
+	Max = 2,
+	Rounding = 3,
+	Suffix = " 秒/发",
+	AllowRightClickInput = true,
+	Tooltip = "每发间隔 越小越快 0.001 = 最快 默认枪械 0.1~0.12",
+})
+	Tab:AddDivider()
+	Tab:AddLabel('死亡行为')
+Tab:AddToggle("PL_DeathMaster", {
+	Text = "总开关",
+	Default = false,
+	Tooltip = "开启后死亡并复活时按下面设置自动行动",
+})
+
+Tab:AddToggle("PL_DeathTeleport", {
+	Text = "死亡传送",
+	Default = true,
+	Tooltip = "复活后传送到死亡点或击杀者位置（在死亡拿枪之后执行）",
+})
+
+Tab:AddToggle("PL_DeathGrab", {
+	Text = "死亡拿枪",
+	Default = false,
+	Tooltip = "优先级最高：复活后先传送到可拿枪的 Giver 处拿一把选中的枪 再执行死亡传送",
+})
+
+AddDrop("PL_DeathDest", {
+	Text = "死亡传送目标",
+	Values = { "传送至死亡点", "传送至击杀者点" },
+	Default = "传送至死亡点",
+	Multi = false,
+	Tooltip = "传送至死亡点=回到死亡时的位置；传送至击杀者点=传送到击杀你的人身边（识别不到回退死亡点）",
+})
+
+local deathGunsDefault = { "AK-47" }
+
+AddDrop("PL_DeathGuns", {
+	Text = "死亡拿枪选择",
+	Values = GUN_NAME_LIST,
+	Default = deathGunsDefault,
+	Multi = true,
+	Tooltip = "多选：复活后从勾选的枪里找最近的可用 Giver 拿一把 再传送到目标点",
+})
+
+Tab:AddSlider("PL_DeathRespawnWait", {
+	Text = "复活后等待",
+	Default = 0.5,
+	Min = 0,
+	Max = 5,
+	Rounding = 2,
+	Suffix = " 秒",
+	AllowRightClickInput = true,
+	Tooltip = "复活后等这么久再开始传送（等出生摆位和网络所有权交接 太短会卡成空气/拿不到枪）想快可以往小调",
+})
+
+Tab:AddSlider("PL_DeathGrabSettle", {
+	Text = "传送到枪点后等待",
+	Default = 0.2,
+	Min = 0,
+	Max = 3,
+	Rounding = 2,
+	Suffix = " 秒",
+	AllowRightClickInput = true,
+	Tooltip = "传送到枪点后等这么久再触发 Giver（留给服务端同步位置）",
+})
+
+Tab:AddSlider("PL_DeathReturnWait", {
+	Text = "拿完枪等待",
+	Default = 0.3,
+	Min = 0,
+	Max = 5,
+	Rounding = 2,
+	Suffix = " 秒",
+	AllowRightClickInput = true,
+	Tooltip = "拿完所有选中的枪后等这么久再传送回死亡点/击杀者点",
+})
+local function classifyPlayer(player, char)
+	local teamName = player.Team and player.Team.Name
+	if teamName == "Guards" then
+		return T_GUARD
+	elseif teamName == "Criminals" then
+		return T_CRIMINAL
+	elseif teamName == "Inmates" then
+		if char:GetAttribute("Hostile") then
+			return T_HOSTILE
+		elseif char:GetAttribute("Trespassing") then
+			return T_TRESPASS
+		end
+		return T_INMATE
+	end
+	return nil
+end
+
+local function resolveTargetSel()
+	local mode = (Options.PL_TargetMode and Options.PL_TargetMode.Value) or "自适应"
+	if mode == "自适应" then
+		local teamName = lp.Team and lp.Team.Name
+		if teamName == "Guards" then
+			return (Options.PL_CopTargets and Options.PL_CopTargets.Value) or {}
+		elseif teamName == "Inmates" or teamName == "Criminals" then
+			return { [T_GUARD] = true }
+		end
+		return {}
+	end
+	return (Options.PL_Types and Options.PL_Types.Value) or {}
+end
+
+local function getBodyPart(char)
+	local p = char:FindFirstChild("HumanoidRootPart")
+	if p and p:IsA("BasePart") then
+		return p
+	end
+	p = char:FindFirstChild("Torso")
+	if p and p:IsA("BasePart") then
+		return p
+	end
+	p = char:FindFirstChild("Head")
+	if p and p:IsA("BasePart") then
+		return p
+	end
+	return nil
+end
+
+local function getAimPart(char, partKey)
+	local names = PART_MAP[partKey] or PART_MAP["胸"]
+	for _, n in ipairs(names) do
+		local p = char:FindFirstChild(n)
+		if p and p:IsA("BasePart") then
+			return p
+		end
+	end
+	return getBodyPart(char)
+end
+
+local function getOrigin()
+	local char = lp.Character
+	if not char then
+		return nil, nil
+	end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then
+		return nil, nil
+	end
+	local head = char:FindFirstChild("Head")
+	if head and head:IsA("BasePart") then
+		return head.Position, char
+	end
+	local root = char:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		return root.Position, char
+	end
+	return nil, nil
+end
+
+local function isUsableGun(tool)
+	if not tool or not tool:IsA("Tool") then
+		return false
+	end
+	if tool:GetAttribute("ToolType") ~= "Gun" then
+		return false
+	end
+	if tool:GetAttribute("Behavior") == "Taser" then
+		return false
+	end
+	return type(tool:GetAttribute("Damage")) == "number"
+end
+
+local function getGunTool()
+	local char = lp.Character
+	if not char then
+		return nil
+	end
+	for _, c in ipairs(char:GetChildren()) do
+		if isUsableGun(c) then
+			return c
+		end
+	end
+	return nil
+end
+
+local function playerFromPart(inst)
+	local cur = inst
+	local depth = 0
+	while cur and cur ~= workspace and depth < 12 do
+		if cur:IsA("Model") then
+			local pl = Players:GetPlayerFromCharacter(cur)
+			if pl then
+				return pl, cur
+			end
+		end
+		cur = cur.Parent
+		depth += 1
+	end
+	return nil, nil
+end
+
+local function checkLOS(origin, ownChar, player, targetChar, part)
+	pcall(function()
+		rcParams.FilterDescendantsInstances = { ownChar }
+	end)
+	local d = part.Position - origin
+	local dist = d.Magnitude
+	if dist < 1e-3 then
+		return nil
+	end
+	local ok, res = pcall(function()
+		return workspace:Raycast(origin, d.Unit * (dist + 2), rcParams)
+	end)
+	if not ok or not res or not res.Instance then
+		return nil
+	end
+	local pl, m = playerFromPart(res.Instance)
+	if pl == player and m == targetChar then
+		return res
+	end
+	return nil
+end
+
+local function collectTargets(origin, ownChar, maxRange, sel, wallCheck, partKey)
+	local list = {}
+	if not sel then
+		return list
+	end
+	for _, pl in ipairs(Players:GetPlayers()) do
+		if pl ~= lp and pl.Team ~= lp.Team then
+			if type(WXTargetFilterAllow) == "function" and not WXTargetFilterAllow(pl) then
+				continue
+			end
+			local char = pl.Character
+			if char then
+				local hum = char:FindFirstChildOfClass("Humanoid")
+				if hum and hum.Health > 0 and not char:FindFirstChildOfClass("ForceField") then
+					local ttype = classifyPlayer(pl, char)
+					if ttype and sel[ttype] == true then
+						local part = getAimPart(char, partKey)
+						if part then
+							local dist = (part.Position - origin).Magnitude
+							if dist <= maxRange then
+								local pass = true
+								if wallCheck then
+									local res = checkLOS(origin, ownChar, pl, char, part)
+									if not res then
+										pass = false
+									end
+								end
+								if pass then
+									list[#list + 1] = {
+										player = pl,
+										char = char,
+										part = part,
+										humanoid = hum,
+										typeName = ttype,
+										dist = dist,
+										hp = hum.Health,
+										hitInst = part,
+										hitPos = part.Position,
+									}
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	return list
+end
+
+local function probeWorldPos(part, g)
+	local size = part.Size
+	local p = part.Position
+	if not size then
+		return p
+	end
+	local lx = g.dx * size.X * 0.4
+	local ly = g.dy * size.Y * 0.4
+	local lz = g.dz * size.Z * 0.4
+	local ok, worldPos = pcall(function()
+		return part.CFrame * Vector3.new(lx, ly, lz)
+	end)
+	if ok and worldPos then
+		return worldPos
+	end
+	return Vector3.new(p.X + lx, p.Y + ly, p.Z + lz)
+end
+
+local function scanPart(origin, ownChar, player, targetChar, part, precision)
+	pcall(function()
+		rcParams.FilterDescendantsInstances = { ownChar }
+	end)
+	local count = math.min(precision, #PROBE_GRID)
+	for i = 1, count do
+		local p = probeWorldPos(part, PROBE_GRID[i])
+		local d = p - origin
+		local dist = d.Magnitude
+		if dist > 1e-3 then
+			local ok, res = pcall(function()
+				return workspace:Raycast(origin, d.Unit * (dist + 0.25), rcParams)
+			end)
+			if ok and res and res.Instance then
+				local pl, m = playerFromPart(res.Instance)
+				if pl == player and m == targetChar then
+					return true, res.Position
+				end
+			end
+		end
+	end
+	return false, nil
+end
+
+local function pickLeakPart(parts, exposure, hitPosOf, partSel)
+	if PART_RANK[partSel] then
+		if exposure[partSel] then
+			return partSel, hitPosOf[partSel]
+		end
+		partSel = "伤害最高"
+	end
+	local bestKey = nil
+	for _, key in ipairs(PART_VALUES) do
+		if exposure[key] then
+			if not bestKey then
+				bestKey = key
+			else
+				local r = PART_RANK[key]
+				local rb = PART_RANK[bestKey]
+				if partSel == "伤害最低" then
+					if r < rb then
+						bestKey = key
+					end
+				else
+					if r > rb then
+						bestKey = key
+					end
+				end
+			end
+		end
+	end
+	if bestKey then
+		return bestKey, hitPosOf[bestKey]
+	end
+	return nil, nil
+end
+
+local function collectLeakTargets(origin, ownChar, maxRange, sel, wallCheck, partSel, precision)
+	local list = {}
+	if not sel then
+		return list
+	end
+	for _, pl in ipairs(Players:GetPlayers()) do
+		if pl ~= lp and pl.Team ~= lp.Team then
+			if type(WXTargetFilterAllow) == "function" and not WXTargetFilterAllow(pl) then
+				continue
+			end
+			local char = pl.Character
+			if char then
+				local hum = char:FindFirstChildOfClass("Humanoid")
+				if hum and hum.Health > 0 and not char:FindFirstChildOfClass("ForceField") then
+					local ttype = classifyPlayer(pl, char)
+					if ttype and sel[ttype] == true then
+						local body = getBodyPart(char)
+						if body then
+							local dist = (body.Position - origin).Magnitude
+							if dist <= maxRange then
+								local parts = {}
+								local exposure = {}
+								local hitPosOf = {}
+								for _, key in ipairs(PART_VALUES) do
+									local p = getAimPart(char, key)
+									if p then
+										parts[key] = p
+										if wallCheck then
+											local ex, hp = scanPart(origin, ownChar, pl, char, p, precision)
+											exposure[key] = ex
+											hitPosOf[key] = hp
+										else
+											exposure[key] = true
+											hitPosOf[key] = p.Position
+										end
+									end
+								end
+								local chosenKey, chosenPos = pickLeakPart(parts, exposure, hitPosOf, partSel)
+								if chosenKey and parts[chosenKey] then
+									list[#list + 1] = {
+										player = pl,
+										char = char,
+										part = parts[chosenKey],
+										humanoid = hum,
+										typeName = ttype,
+										dist = dist,
+										hp = hum.Health,
+										hitInst = parts[chosenKey],
+										hitPos = chosenPos or parts[chosenKey].Position,
+										partKey = chosenKey,
+									}
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	return list
+end
+
+local function screenScore(part)
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return math.huge
+	end
+	local ok, sp = pcall(function()
+		return cam:WorldToScreenPoint(part.Position)
+	end)
+	if not ok or not sp then
+		return math.huge
+	end
+	local sx = sp.X or 0
+	local sy = sp.Y or 0
+	local sz = sp.Z or 0
+	if sz <= 0 then
+		return math.huge
+	end
+	local vs = cam.ViewportSize
+	local cx = (vs and vs.X or 1920) / 2
+	local cy = (vs and vs.Y or 1080) / 2
+	local dx = sx - cx
+	local dy = sy - cy
+	return dx * dx + dy * dy
+end
+
+local function pickTarget(list, mode)
+	if #list == 0 then
+		return nil
+	end
+	local function scoreOf(t)
+		if mode == "血量最少" then
+			return t.hp
+		elseif mode == "距离屏幕中心最近" then
+			return screenScore(t.part)
+		end
+		return t.dist
+	end
+	local best = list[1]
+	local bestScore = scoreOf(best)
+	for i = 2, #list do
+		local c = list[i]
+		local sc = scoreOf(c)
+		if sc < bestScore or (sc == bestScore and c.dist < best.dist) then
+			best = c
+			bestScore = sc
+		end
+	end
+	return best
+end
+
+local highlights = {}
+local hitAt = {}
+local hlMode = nil
+
+local function killDrawing(d)
+	if not d then
+		return
+	end
+	for _, obj in ipairs({ d.box, d.txt }) do
+		if obj then
+			if not pcall(function() obj.Visible = false end) then end
+			local ok = pcall(function() obj:Remove() end)
+			if not ok then
+				pcall(function() obj:Destroy() end)
+			end
+		end
+	end
+end
+
+local function destroyHighlight(pl)
+	local d = highlights[pl]
+	if not d then
+		return
+	end
+	if d.kind == "instance" and d.inst then
+		pcall(function() d.inst:Destroy() end)
+	elseif d.kind == "drawing" then
+		killDrawing(d)
+	end
+	highlights[pl] = nil
+end
+
+local function clearHighlights()
+	for pl in pairs(highlights) do
+		destroyHighlight(pl)
+	end
+end
+
+local function clearHitTimes()
+	for pl in pairs(hitAt) do
+		hitAt[pl] = nil
+	end
+end
+
+local function createHighlightInstance(char)
+	local ok, hl = pcall(function()
+		local h = Instance.new("Highlight")
+		h.Name = "PL_LockHL"
+		h.Adornee = char
+		h.FillColor = Color3.fromRGB(255, 60, 60)
+		h.OutlineColor = Color3.fromRGB(255, 130, 130)
+		h.FillTransparency = 0.55
+		h.OutlineTransparency = 0
+		pcall(function()
+			h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+		end)
+		h.Parent = char
+		return h
+	end)
+	if ok and hl then
+		return hl
+	end
+	return nil
+end
+
+local function createDrawingHighlight()
+	if not (Drawing and Drawing.new) then
+		return nil
+	end
+	local ok, res = pcall(function()
+		local box = Drawing.new("Square")
+		box.Filled = false
+		box.Thickness = 2
+		box.Color = Color3.fromRGB(255, 60, 60)
+		box.Transparency = 1
+		box.Visible = false
+
+		local txt = Drawing.new("Text")
+		txt.Size = 13
+		txt.Centered = true
+		txt.Outline = true
+		txt.OutlineColor = Color3.fromRGB(0, 0, 0)
+		txt.Color = Color3.fromRGB(255, 255, 255)
+		txt.Visible = false
+		return { box = box, txt = txt }
+	end)
+	if ok and res then
+		return res
+	end
+	return nil
+end
+
+local function ensureHighlight(t)
+	if not Toggles.PL_Visual or not Toggles.PL_Visual.Value then
+		return
+	end
+	local pl = t.player
+	local cur = highlights[pl]
+	if cur and cur.char == t.char then
+		return
+	end
+	if cur then
+		destroyHighlight(pl)
+	end
+
+	if hlMode == nil or hlMode == "instance" then
+		local hl = createHighlightInstance(t.char)
+		if hl then
+			hlMode = "instance"
+			highlights[pl] = { kind = "instance", inst = hl, char = t.char }
+			return
+		end
+		hlMode = "drawing"
+	end
+
+	if hlMode == "drawing" then
+		local pair = createDrawingHighlight()
+		if pair then
+			highlights[pl] = {
+				kind = "drawing",
+				box = pair.box,
+				txt = pair.txt,
+				char = t.char,
+			}
+			return
+		end
+		hlMode = "none"
+	end
+end
+
+local function pruneHighlights(now)
+	for pl in pairs(highlights) do
+		local last = hitAt[pl]
+		if not last or (now - last) > HL_HOLD then
+			destroyHighlight(pl)
+		end
+	end
+end
+
+local function updateDrawingVisuals()
+	local hasDrawing = false
+	for _, d in pairs(highlights) do
+		if d.kind == "drawing" then
+			hasDrawing = true
+			break
+		end
+	end
+	if not hasDrawing then
+		return
+	end
+	local cam = workspace.CurrentCamera
+	for pl, d in pairs(highlights) do
+		if d.kind == "drawing" then
+			local ok = pcall(function()
+				local char = pl.Character
+				local part = char and getBodyPart(char)
+				if not cam or not part then
+					d.box.Visible = false
+					d.txt.Visible = false
+					return
+				end
+				local sp = cam:WorldToScreenPoint(part.Position)
+				if not sp or sp.Z <= 0 then
+					d.box.Visible = false
+					d.txt.Visible = false
+					return
+				end
+				local half = 90
+				local w = 70
+				pcall(function()
+					local up = cam:WorldToScreenPoint(part.Position + Vector3.new(0, 3.2, 0))
+					local dn = cam:WorldToScreenPoint(part.Position - Vector3.new(0, 3.2, 0))
+					if up and dn and up.Z > 0 and dn.Z > 0 then
+						local h = math.abs(dn.Y - up.Y)
+						if h > 30 then
+							half = h / 2
+							w = h * 0.55
+						end
+					end
+				end)
+				local cx = sp.X
+				local cy = sp.Y
+				d.box.Position = Vector2.new(cx - w / 2, cy - half)
+				d.box.Size = Vector2.new(w, half * 2)
+				d.box.Visible = true
+				d.txt.Position = Vector2.new(cx, cy - half - 14)
+				local hum = char:FindFirstChildOfClass("Humanoid")
+				local hp = hum and math.floor(hum.Health + 0.5) or 0
+				d.txt.Text = string.format("%s  %d", pl.Name, hp)
+				d.txt.Visible = true
+			end)
+			if not ok then
+				pcall(function()
+					d.box.Visible = false
+					d.txt.Visible = false
+				end)
+			end
+		end
+	end
+end
+
+local reloading = false
+
+local function infAmmoOn()
+	return false
+end
+
+local function autoSwapOn()
+	return Toggles.PL_AutoSwap ~= nil and Toggles.PL_AutoSwap.Value == true
+end
+
+local captureBusy = false
+local autoReloadBusy = false
+local autoReloadCancel = false
+
+local function ammoOf(tool)
+	if not tool then
+		return 0
+	end
+	local ca = tonumber(tool:GetAttribute("CurrentAmmo"))
+	if ca ~= nil then
+		return math.max(ca, 0)
+	end
+	local la = tonumber(tool:GetAttribute("Local_CurrentAmmo"))
+	if la ~= nil then
+		return math.max(la, 0)
+	end
+	local mx = tonumber(tool:GetAttribute("MaxAmmo"))
+	if mx ~= nil then
+		return math.max(mx, 0)
+	end
+	return 1
+end
+
+local function isGunEmpty(tool)
+	if not tool then
+		return false
+	end
+	local ca = tonumber(tool:GetAttribute("CurrentAmmo"))
+	if ca ~= nil then
+		return ca <= 0
+	end
+	local la = tonumber(tool:GetAttribute("Local_CurrentAmmo"))
+	if la ~= nil then
+		return la <= 0
+	end
+	return false
+end
+
+local function swapAmmoOf(tool)
+	return ammoOf(tool)
+end
+
+local function listSwapGuns()
+	local out = {}
+	local function scan(container)
+		if not container then
+			return
+		end
+		for _, t in ipairs(container:GetChildren()) do
+			if isUsableGun(t) then
+				out[#out + 1] = t
+			end
+		end
+	end
+	scan(lp.Character)
+	scan(lp:FindFirstChildOfClass("Backpack"))
+	return out
+end
+
+local function equipGunTool(tool)
+	local char = lp.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not (char and hum and tool) then
+		return false
+	end
+	local equipped = {}
+	for _, c in ipairs(char:GetChildren()) do
+		if c:IsA("Tool") then
+			equipped[#equipped + 1] = c
+		end
+	end
+	if #equipped == 1 and equipped[1] == tool then
+		return true
+	end
+	pcall(function()
+		hum:UnequipTools()
+	end)
+	local t0 = os.clock()
+	while os.clock() - t0 < 0.4 do
+		local any = false
+		for _, c in ipairs(char:GetChildren()) do
+			if c:IsA("Tool") then
+				any = true
+				break
+			end
+		end
+		if not any then
+			break
+		end
+		task.wait(0.01)
+	end
+	local bp = lp:FindFirstChildOfClass("Backpack")
+	if bp then
+		for _, c in ipairs(char:GetChildren()) do
+			if c:IsA("Tool") and c ~= tool then
+				pcall(function()
+					c.Parent = bp
+				end)
+			end
+		end
+	end
+	local ok = pcall(function()
+		hum:EquipTool(tool)
+	end)
+	if not ok or tool.Parent ~= char then
+		pcall(function()
+			tool.Parent = char
+		end)
+	end
+	t0 = os.clock()
+	while os.clock() - t0 < 1.0 do
+		if tool.Parent == char then
+			task.wait(0.01)
+			return true
+		end
+		task.wait(0.01)
+	end
+	return tool.Parent == char
+end
+
+local lastSwapAt = -1e9
+
+local knownEmptyGuns = setmetatable({}, { __mode = "k" })
+local function clearEmptyMarkIfRefilled(t)
+	if knownEmptyGuns[t] then
+		if ammoOf(t) > 0 then
+			knownEmptyGuns[t] = nil
+		end
+	end
+end
+
+local function swapToNextGun(currentTool, curAmmo, neededShots)
+	if captureBusy or reloading or autoReloadBusy then
+		return nil
+	end
+	if not autoSwapOn() then
+		return nil
+	end
+	local now = os.clock()
+	if now - lastSwapAt < 0.05 then
+		return nil
+	end
+	lastSwapAt = now
+	local guns = listSwapGuns()
+	if #guns == 0 then
+		return nil
+	end
+	for _, t in ipairs(guns) do
+		clearEmptyMarkIfRefilled(t)
+	end
+	local curIdx = 0
+	for i, t in ipairs(guns) do
+		if t == currentTool then
+			curIdx = i
+			break
+		end
+	end
+	neededShots = math.max(tonumber(neededShots) or 1, 1)
+	local tried = {}
+	if currentTool then
+		tried[currentTool] = true
+	end
+	for _ = 1, #guns do
+		local pick, pickAmmo = nil, 0
+		for pass = 1, 2 do
+			for step = 1, #guns do
+				local idx = ((curIdx + step - 1) % #guns) + 1
+				local t = guns[idx]
+				if t ~= currentTool and not tried[t] and not knownEmptyGuns[t] then
+					local a = swapAmmoOf(t)
+					if a > 0 and (pass == 2 or a >= neededShots) then
+						pick = t
+						pickAmmo = a
+						break
+					end
+				end
+			end
+			if pick then
+				break
+			end
+		end
+		if not pick then
+			return nil
+		end
+		tried[pick] = true
+		if equipGunTool(pick) then
+			for _ = 1, 4 do
+				task.wait(0.03)
+				if ammoOf(pick) > 0 then
+					break
+				end
+			end
+			if ammoOf(pick) > 0 then
+				return pick
+			end
+			knownEmptyGuns[pick] = true
+		end
+	end
+	return nil
+end
+
+local function refreshAmmoLabel(tool, ammo)
+	pcall(function()
+		local pg = lp:FindFirstChild("PlayerGui")
+		local home = pg and pg:FindFirstChild("Home")
+		local hud = home and home:FindFirstChild("hud")
+		local brf = hud and hud:FindFirstChild("BottomRightFrame")
+		local gf = brf and brf:FindFirstChild("GunFrame")
+		local lbl = gf and gf:FindFirstChild("BulletsLabel")
+		if not lbl then
+			return
+		end
+		if tool:GetAttribute("Behavior") == "Sniper" then
+			lbl.Text = tostring(ammo) .. " | " .. tostring(tool:GetAttribute("StoredAmmo") or 0)
+		else
+			lbl.Text = tostring(ammo) .. "/" .. tostring(tool:GetAttribute("MaxAmmo") or 0)
+		end
+	end)
+end
+
+local function startReload(tool)
+	if reloading then
+		return
+	end
+	local rt = tonumber(tool:GetAttribute("ReloadTime")) or 2
+	if rt <= 0 then
+		rt = 2
+	end
+	local mx = tonumber(tool:GetAttribute("MaxAmmo")) or 1
+	local session = tick()
+	reloading = true
+	pcall(function()
+		tool:SetAttribute("Local_ReloadSession", session)
+	end)
+	pcall(function()
+		local pg = lp:FindFirstChild("PlayerGui")
+		local home = pg and pg:FindFirstChild("Home")
+		local hud = home and home:FindFirstChild("hud")
+		local brf = hud and hud:FindFirstChild("BottomRightFrame")
+		local gf = brf and brf:FindFirstChild("GunFrame")
+		local lbl = gf and gf:FindFirstChild("BulletsLabel")
+		if lbl then
+			lbl.Text = "..."
+		end
+	end)
+	if funcReload then
+		task.spawn(function()
+			pcall(function()
+				funcReload:InvokeServer()
+			end)
+		end)
+	end
+	task.delay(rt, function()
+		if tool and tool.Parent then
+			local ok = pcall(function()
+				return tool:GetAttribute("Local_ReloadSession") == session
+			end)
+			if ok then
+				pcall(function()
+					tool:SetAttribute("Local_CurrentAmmo", mx)
+					tool:SetAttribute("Local_ReloadSession", 0)
+				end)
+				refreshAmmoLabel(tool, mx)
+			end
+		end
+		reloading = false
+	end)
+end
+
+local loopGen = 0
+local lastCombatAt = os.clock()
+local shotHoldTool = nil
+local shotHoldSince = 0
+
+local function startLoop()
+	loopGen += 1
+	local myGen = loopGen
+	task.spawn(function()
+		while loopGen == myGen and Toggles.PL_Master and Toggles.PL_Master.Value do
+			if captureBusy then
+				task.wait(0.05)
+				continue
+			end
+			local origin, ownChar = getOrigin()
+			if not origin then
+				task.wait(0.1)
+				continue
+			end
+
+			if reloading then
+				task.wait(0.05)
+				continue
+			end
+
+			local tool = getGunTool()
+			if tool and tool:GetAttribute("Local_IsShooting") == true then
+				local nowS = os.clock()
+				if shotHoldTool ~= tool then
+					shotHoldTool = tool
+					shotHoldSince = nowS
+				end
+				if nowS - shotHoldSince < 2.5 then
+					task.wait(0.03)
+					continue
+				end
+				pcall(function()
+					tool:SetAttribute("Local_IsShooting", false)
+				end)
+				shotHoldTool = nil
+			end
+
+			local inf = infAmmoOn()
+
+			local maxRange = tonumber(Options.PL_Range and Options.PL_Range.Value) or RANGE
+			if maxRange < 1 then
+				maxRange = 1
+			elseif maxRange > 99999 then
+				maxRange = 99999
+			end
+
+			local sel = resolveTargetSel()
+			local wallCheck = true
+			if Toggles.PL_WallCheck and Toggles.PL_WallCheck.Value == false then
+				wallCheck = false
+			end
+			local partKey = (Options.PL_Part and Options.PL_Part.Value) or "胸"
+			local mode = (Options.PL_Mode and Options.PL_Mode.Value) or "直接锁定"
+
+			local list
+			if mode == "漏打锁定" then
+				local partSel = (Options.PL_PartSel and Options.PL_PartSel.Value) or "伤害最高"
+				local precision = math.floor(tonumber(Options.PL_Prec and Options.PL_Prec.Value) or 1)
+				if precision < 1 then
+					precision = 1
+				elseif precision > 27 then
+					precision = 27
+				end
+				list = collectLeakTargets(origin, ownChar, maxRange, sel, wallCheck, partSel, precision)
+			else
+				list = collectTargets(origin, ownChar, maxRange, sel, wallCheck, partKey)
+			end
+
+			if #list == 0 then
+				task.wait(0.08)
+				continue
+			end
+
+			local prio = (Options.PL_Priority and Options.PL_Priority.Value) or "距离最近"
+			local t = pickTarget(list, prio)
+			if not t then
+				task.wait(0.08)
+				continue
+			end
+
+			if autoReloadBusy then
+				autoReloadCancel = true
+				local tw = os.clock()
+				while autoReloadBusy and (os.clock() - tw) < 0.8 do
+					task.wait(0.02)
+				end
+				task.wait(0.02)
+				continue
+			end
+
+			local burst = math.floor(tonumber(Options.PL_Burst and Options.PL_Burst.Value) or 1)
+			if burst < 1 then
+				burst = 1
+			end
+
+			if not tool then
+				if autoSwapOn() then
+					tool = swapToNextGun(nil, 0, burst)
+				end
+				if not tool then
+					task.wait(0.1)
+					continue
+				end
+			elseif getGunTool() ~= tool then
+				task.wait(0.02)
+				continue
+			end
+
+			local interval = tonumber(Options.PL_Rate and Options.PL_Rate.Value) or 0.1
+			if interval < 0 then
+				interval = 0
+			elseif interval > 10 then
+				interval = 10
+			end
+
+			local srvAmmo = tonumber(tool:GetAttribute("CurrentAmmo"))
+			clearEmptyMarkIfRefilled(tool)
+			local curAmmo = ammoOf(tool)
+			if curAmmo > 0 then
+				knownEmptyGuns[tool] = nil
+			end
+			if autoSwapOn() and curAmmo < burst then
+				local nextTool = swapToNextGun(tool, curAmmo, burst)
+				if nextTool then
+					tool = nextTool
+					srvAmmo = tonumber(tool:GetAttribute("CurrentAmmo"))
+					curAmmo = ammoOf(tool)
+					if curAmmo > 0 then
+						knownEmptyGuns[tool] = nil
+					end
+				end
+			end
+			if curAmmo <= 0 then
+				knownEmptyGuns[tool] = true
+				task.wait(0.1)
+				continue
+			end
+
+			local fireStart = os.clock()
+			local beforeRaw = tonumber(tool:GetAttribute("Local_CurrentAmmo"))
+			local before = math.max(beforeRaw or (srvAmmo or curAmmo), 0)
+			local shots = math.min(burst, curAmmo)
+			if shots <= 0 then
+				task.wait(0.05)
+				continue
+			end
+
+			pcall(function()
+				tool:SetAttribute("Local_IsShooting", true)
+			end)
+
+			local sent = 0
+			for _ = 1, shots do
+				local ok = pcall(function()
+					shootEvent:FireServer({ { origin, t.hitPos, t.hitInst } })
+				end)
+				if ok then
+					-- 弹道绘制整段 pcall：任何视觉异常都不允许打断开火循环（弹道只是视觉效果）
+					pcall(drawShotTracer, tracerOrigin(origin), t.hitPos)
+				end
+				if ok and type(BreadShotInfo) == "table" and type(BreadShotInfo.recordAttack) == "function" then
+					pcall(BreadShotInfo.recordAttack, t.player, t.hitInst, t.hitPos, tool.Name)
+				end
+				if not ok then
+					break
+				end
+				sent += 1
+				if not inf then
+					pcall(function()
+						tool:SetAttribute("Local_CurrentAmmo", math.max(before - sent, 0))
+					end)
+				end
+			end
+
+			pcall(function()
+				tool:SetAttribute("Local_IsShooting", false)
+			end)
+
+			if sent > 0 then
+				lastCombatAt = os.clock()
+				local after = math.max(before - sent, 0)
+				if inf then
+					local mx = tonumber(tool:GetAttribute("MaxAmmo")) or before
+					pcall(function()
+						tool:SetAttribute("Local_CurrentAmmo", mx)
+					end)
+					refreshAmmoLabel(tool, mx)
+					after = before
+				else
+					refreshAmmoLabel(tool, after)
+				end
+
+				local now = os.clock()
+				hitAt[t.player] = now
+				ensureHighlight(t)
+
+				if not inf and autoSwapOn() and (after <= 0 or ammoOf(tool) <= 0) then
+					if ammoOf(tool) <= 0 then
+						knownEmptyGuns[tool] = true
+					end
+					swapToNextGun(tool, 0, burst)
+				end
+			end
+
+			if interval > 0 then
+				local rest = interval - (os.clock() - fireStart)
+				if rest > 0 then
+					task.wait(rest)
+				end
+			else
+				task.wait()
+			end
+		end
+	end)
+end
+
+local function reloadOneGun(tool, maxAmmo)
+	local rt = tonumber(tool:GetAttribute("ReloadTime")) or 2
+	if rt <= 0 then
+		rt = 2
+	end
+	local session = tick()
+	pcall(function()
+		tool:SetAttribute("Local_ReloadSession", session)
+	end)
+	if funcReload then
+		pcall(function()
+			funcReload:InvokeServer()
+		end)
+	end
+	local aborted = false
+	local t0 = os.clock()
+	while os.clock() - t0 < rt + 0.5 do
+		task.wait(0.05)
+		if autoReloadCancel then
+			aborted = true
+			break
+		end
+		if ammoOf(tool) >= maxAmmo then
+			break
+		end
+	end
+	pcall(function()
+		if tool.Parent and tool:GetAttribute("Local_ReloadSession") == session then
+			tool:SetAttribute("Local_ReloadSession", 0)
+		end
+	end)
+	if not aborted and tool.Parent then
+		pcall(function()
+			tool:SetAttribute("Local_CurrentAmmo", maxAmmo)
+		end)
+		refreshAmmoLabel(tool, maxAmmo)
+	end
+	if ammoOf(tool) >= maxAmmo then
+		knownEmptyGuns[tool] = nil
+	end
+end
+
+local function startAutoReloadAll()
+	if autoReloadBusy or reloading or captureBusy then
+		return
+	end
+	autoReloadBusy = true
+	autoReloadCancel = false
+	local gap = tonumber(Options.PL_ReloadGap and Options.PL_ReloadGap.Value) or 0.5
+	if gap < 0 then
+		gap = 0
+	end
+	pcall(function()
+		local guns = listSwapGuns()
+		for _, g in ipairs(guns) do
+			if autoReloadCancel then
+				break
+			end
+			if not (Toggles.PL_AutoReload and Toggles.PL_AutoReload.Value) then
+				break
+			end
+			if not (Toggles.PL_Master and Toggles.PL_Master.Value) then
+				break
+			end
+			local char = lp.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if not (char and hum and hum.Health > 0) then
+				break
+			end
+			if not g.Parent then
+				continue
+			end
+			clearEmptyMarkIfRefilled(g)
+			local mx = tonumber(g:GetAttribute("MaxAmmo")) or 0
+			if mx > 0 and (ammoOf(g) < mx or knownEmptyGuns[g] == true) then
+				if equipGunTool(g) then
+					task.wait(0.08)
+					if autoReloadCancel then
+						break
+					end
+					if ammoOf(g) < mx then
+						reloadOneGun(g, mx)
+					end
+				end
+			end
+			if gap > 0 then
+				local gw = os.clock()
+				while os.clock() - gw < gap and not autoReloadCancel do
+					task.wait(0.02)
+				end
+			end
+		end
+	end)
+	autoReloadBusy = false
+	autoReloadCancel = false
+	lastCombatAt = os.clock()
+end
+
+task.spawn(function()
+	while true do
+		task.wait(0.2)
+		if Toggles.PL_AutoReload and Toggles.PL_AutoReload.Value
+			and Toggles.PL_Master and Toggles.PL_Master.Value
+			and not autoReloadBusy and not captureBusy and not reloading then
+			local idle = tonumber(Options.PL_ReloadIdle and Options.PL_ReloadIdle.Value) or 3
+			if idle < 0 then
+				idle = 0
+			end
+			if os.clock() - lastCombatAt >= idle then
+				lastCombatAt = os.clock()
+				startAutoReloadAll()
+			end
+		end
+	end
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(0.05)
+		local now = os.clock()
+		pruneHighlights(now)
+		updateDrawingVisuals()
+	end
+end)
+
+Toggles.PL_Master:OnChanged(function(Value)
+	if Value then
+		lastCombatAt = os.clock()
+		startLoop()
+	else
+		loopGen += 1
+		clearHighlights()
+		clearHitTimes()
+		pcall(function()
+			local tool = getGunTool()
+			if tool then
+				tool:SetAttribute("Local_IsShooting", false)
+			end
+		end)
+	end
+end)
+
+Toggles.PL_Visual:OnChanged(function(Value)
+	if not Value then
+		clearHighlights()
+	end
+end)
+
+local remotesFolder = ReplicatedStorage:WaitForChild("Remotes", 10)
+local arrestRemote = remotesFolder and remotesFolder:WaitForChild("ArrestPlayer", 10)
+
+local captureGen = 0
+local capSkip = {}
+
+local function findToolBy(pred)
+	local char = lp.Character
+	if char then
+		for _, c in ipairs(char:GetChildren()) do
+			if c:IsA("Tool") and pred(c) then
+				return c
+			end
+		end
+	end
+	local bp = lp:FindFirstChildOfClass("Backpack")
+	if bp then
+		for _, c in ipairs(bp:GetChildren()) do
+			if c:IsA("Tool") and pred(c) then
+				return c
+			end
+		end
+	end
+	return nil
+end
+
+local function isTaserTool(t)
+	if t:GetAttribute("Behavior") == "Taser" then
+		return true
+	end
+	return string.find(string.lower(t.Name), "taser", 1, true) ~= nil
+end
+
+local function isCuffTool(t)
+	return string.find(string.lower(t.Name), "cuff", 1, true) ~= nil
+end
+
+local function isDamageGun(t)
+	return t:GetAttribute("ToolType") == "Gun"
+		and t:GetAttribute("Behavior") ~= "Taser"
+		and type(t:GetAttribute("Damage")) == "number"
+end
+
+local function equipTool(tool, waitAttr)
+	local char = lp.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not (char and hum and tool) then
+		return false
+	end
+	if tool.Parent == char then
+		if not waitAttr or tool:GetAttribute(waitAttr) ~= nil then
+			return true
+		end
+	end
+	local ok = pcall(function()
+		hum:EquipTool(tool)
+	end)
+	if not ok then
+		pcall(function()
+			tool.Parent = char
+		end)
+	end
+	local t0 = os.clock()
+	while os.clock() - t0 < 1.5 do
+		if tool.Parent == char then
+			if not waitAttr or tool:GetAttribute(waitAttr) ~= nil then
+				task.wait(0.08)
+				return true
+			end
+		end
+		task.wait(0.03)
+	end
+	return tool.Parent == char
+end
+
+local function toolAmmo(tool)
+	local a = tonumber(tool:GetAttribute("Local_CurrentAmmo"))
+	if a == nil then
+		a = tonumber(tool:GetAttribute("CurrentAmmo")) or 0
+	end
+	return a
+end
+
+local function fireTaserShot(tool, target)
+	local origin = getOrigin()
+	if not origin then
+		return false
+	end
+	local part = target.hitInst or target.part or getAimPart(target.char, "胸")
+	if not (part and part.Position) then
+		return false
+	end
+	local inf = infAmmoOn()
+	local srvAmmo = tonumber(tool:GetAttribute("CurrentAmmo"))
+	if srvAmmo ~= nil and srvAmmo <= 0 then
+		if funcReload then
+			task.spawn(function()
+				pcall(function()
+					funcReload:InvokeServer()
+				end)
+			end)
+		end
+		return false
+	end
+	local before = toolAmmo(tool)
+	if before <= 0 and not inf then
+		startReload(tool)
+		return false
+	end
+	local after = before - 1
+	if inf then
+		after = tonumber(tool:GetAttribute("MaxAmmo")) or before
+	end
+	local okSend = pcall(function()
+		tool:SetAttribute("Local_IsShooting", true)
+		shootEvent:FireServer({ { origin, part.Position, part } })
+		-- 弹道绘制独立 pcall：即使出错也不中断弹药计数与状态复位
+		pcall(drawShotTracer, tracerOrigin(origin), part.Position, "Taser")
+		tool:SetAttribute("Local_CurrentAmmo", after)
+		tool:SetAttribute("Local_IsShooting", false)
+	end)
+	if okSend then
+		refreshAmmoLabel(tool, after)
+	end
+	return okSend
+end
+
+local CUFF_RANGE = 7.0
+
+local function rootPartOf(playerObj)
+	local char = playerObj and playerObj.Character
+	if not char then
+		return nil, nil
+	end
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+	if hrp and hrp:IsA("BasePart") then
+		return hrp, char
+	end
+	local head = char:FindFirstChild("Head")
+	if head and head:IsA("BasePart") then
+		return head, char
+	end
+	return nil, char
+end
+
+local function gapToTarget(targetPlayer)
+	local myRoot = rootPartOf(lp)
+	local tRoot = rootPartOf(targetPlayer)
+	if myRoot and tRoot then
+		return (myRoot.Position - tRoot.Position).Magnitude
+	end
+	return math.huge
+end
+
+local function teleportBeside(targetPlayer)
+	local myRoot = rootPartOf(lp)
+	local tRoot = rootPartOf(targetPlayer)
+	if not (myRoot and tRoot) then
+		return false
+	end
+	local ok = pcall(function()
+		myRoot.CFrame = tRoot.CFrame * CFrame.new(0, 0, 2.2)
+	end)
+	if not ok then
+		pcall(function()
+			myRoot.Position = tRoot.Position + Vector3.new(2, 0, 0)
+		end)
+	end
+	return true
+end
+
+local function stopCapture()
+	captureGen += 1
+	captureBusy = false
+end
+
+local function startCaptureLoop()
+	captureGen += 1
+	local myGen = captureGen
+	task.spawn(function()
+		while captureGen == myGen and Toggles.PL_Capture and Toggles.PL_Capture.Value do
+			local origin, ownChar = getOrigin()
+			if not origin then
+				task.wait(0.1)
+				continue
+			end
+			if reloading or autoReloadBusy then
+				task.wait(0.05)
+				continue
+			end
+
+			local range = tonumber(Options.PL_CaptureRange and Options.PL_CaptureRange.Value) or 52
+			if range < 1 then
+				range = 1
+			elseif range > 57 then
+				range = 57
+			end
+			local wallCheck = true
+			if Toggles.PL_WallCheck and Toggles.PL_WallCheck.Value == false then
+				wallCheck = false
+			end
+
+			local sel = (Options.PL_CaptureTargets and Options.PL_CaptureTargets.Value) or {}
+			local list = collectTargets(origin, ownChar, range, sel, wallCheck, "胸")
+			local nowSkip = os.clock()
+			local filtered = {}
+			for _, item in ipairs(list) do
+				local rec = capSkip[item.player]
+				if not (rec and rec.char == item.char and nowSkip < rec.expire) then
+					filtered[#filtered + 1] = item
+				end
+			end
+			list = filtered
+			local t = pickTarget(list, "距离最近")
+			if not t then
+				task.wait(0.08)
+				continue
+			end
+
+			local targetPlayer = t.player
+			captureBusy = true
+
+			local taserAct = (Options.PL_TaserAct and Options.PL_TaserAct.Value) or "自动电击"
+			local tased = false
+			if taserAct ~= "关闭" then
+				local taser = findToolBy(isTaserTool)
+				if taser and equipTool(taser, "Behavior") then
+					if taserAct == "只切枪" then
+						local ch = targetPlayer.Character
+						local tw0 = os.clock()
+						while captureGen == myGen and (os.clock() - tw0) < 8 do
+							if not (ch and ch.Parent) or not targetPlayer.Character then
+								break
+							end
+							local h = ch:FindFirstChildOfClass("Humanoid")
+							if not h or h.Health <= 0 then
+								break
+							end
+							if ch:GetAttribute("Tased") == true then
+								tased = true
+								break
+							end
+							task.wait(0.05)
+						end
+					else
+						local chPre = targetPlayer.Character
+						if chPre and chPre:GetAttribute("Tased") == true then
+							tased = true
+						end
+						for attempt = 1, 2 do
+							if tased or captureGen ~= myGen then
+								break
+							end
+							local ch = targetPlayer.Character
+							local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+							if not (ch and ch.Parent and hum and hum.Health > 0) then
+								break
+							end
+							if ch:GetAttribute("Tased") == true then
+								tased = true
+								break
+							end
+							local tw = os.clock()
+							while reloading and captureGen == myGen and (os.clock() - tw) < 4.2 do
+								if ch:GetAttribute("Tased") == true then
+									tased = true
+									break
+								end
+								task.wait(0.05)
+							end
+							if tased or captureGen ~= myGen then
+								break
+							end
+							local tSrv = tonumber(taser:GetAttribute("CurrentAmmo"))
+							local tEmpty = (tSrv ~= nil and tSrv <= 0) or (tSrv == nil and toolAmmo(taser) <= 0)
+							if tEmpty and not infAmmoOn() then
+								startReload(taser)
+							elseif tEmpty and infAmmoOn() then
+								if funcReload then
+									task.spawn(function()
+										pcall(function()
+											funcReload:InvokeServer()
+										end)
+									end)
+								end
+								task.wait(0.05)
+							else
+								fireTaserShot(taser, t)
+							end
+							tw = os.clock()
+							while captureGen == myGen and (os.clock() - tw) < 0.5 do
+								if ch:GetAttribute("Tased") == true then
+									tased = true
+									break
+								end
+								task.wait(0.04)
+							end
+							if tased then
+								break
+							end
+						end
+					end
+				end
+			end
+
+			if tased and captureGen == myGen then
+				for _ = 1, 2 do
+					if gapToTarget(targetPlayer) <= CUFF_RANGE then
+						break
+					end
+					if not teleportBeside(targetPlayer) then
+						break
+					end
+					task.wait(0.08)
+				end
+			end
+
+			local cuffAct = (Options.PL_CuffAct and Options.PL_CuffAct.Value) or "自动上铐"
+			local cuffed = false
+			if captureGen == myGen and cuffAct ~= "关闭" then
+				local cuff = findToolBy(isCuffTool)
+				if cuff then
+					if cuffAct == "只切手铐" then
+						equipTool(cuff, nil)
+						captureBusy = false
+						task.wait(0.6)
+						continue
+					else
+						local gapNow = gapToTarget(targetPlayer)
+						if gapNow > CUFF_RANGE then
+							task.wait(0.3)
+						elseif not equipTool(cuff, nil) then
+							task.wait(0.3)
+						elseif arrestRemote then
+							local okCall, res = pcall(function()
+								return arrestRemote:InvokeServer(targetPlayer, 1)
+							end)
+							if okCall and res then
+								cuffed = true
+							else
+								task.wait(0.5)
+							end
+						end
+					end
+				end
+			elseif captureGen == myGen then
+				task.wait(0.4)
+			end
+
+			if cuffed and captureGen == myGen then
+				capSkip[targetPlayer] = { char = targetPlayer.Character, expire = os.clock() + 30 }
+				local wantGun = (Options.PL_ReturnGun and Options.PL_ReturnGun.Value) or "自动选择"
+				local gun = nil
+				if wantGun ~= "自动选择" then
+					gun = findToolBy(function(c)
+						return c.Name == wantGun and isDamageGun(c)
+					end)
+				end
+				if not gun then
+					gun = findToolBy(isDamageGun)
+				end
+				if gun then
+					equipTool(gun, "Behavior")
+				end
+			end
+
+			captureBusy = false
+			task.wait(0.1)
+		end
+		captureBusy = false
+	end)
+end
+
+Toggles.PL_Capture:OnChanged(function(Value)
+	if Value then
+		local names = scanGunNames()
+		if #names > 0 and names[1] ~= "自动选择" then
+			local okUpd = pcall(function()
+				ReturnGunDropdown:SetValues(names)
+			end)
+			if not okUpd then
+				pcall(function()
+					ReturnGunDropdown:SetValues(names)
+				end)
+			end
+		end
+		capSkip = {}
+		startCaptureLoop()
+	else
+		stopCapture()
+	end
+end)
+
+local modTrack = {}
+
+local function collectGunTools()
+	local list = {}
+	local function scan(container)
+		if not container then
+			return
+		end
+		for _, c in ipairs(container:GetChildren()) do
+			if c:IsA("Tool") and c:GetAttribute("ToolType") == "Gun" then
+				list[#list + 1] = c
+			end
+		end
+	end
+	scan(lp.Character)
+	scan(lp:FindFirstChildOfClass("Backpack"))
+	return list
+end
+
+local lastModSig = nil
+
+local function applyGunMods()
+	local wantSpread = Toggles.PL_NoSpread and Toggles.PL_NoSpread.Value == true
+	local wantFire = Toggles.PL_FireRateOn and Toggles.PL_FireRateOn.Value == true
+	local fr = tonumber(Options.PL_FireRate and Options.PL_FireRate.Value) or 0.05
+	if fr < 0.001 then
+		fr = 0.001
+	elseif fr > 2 then
+		fr = 2
+	end
+	local sig = tostring(wantSpread) .. "|" .. tostring(wantFire) .. "|" .. string.format("%.4f", fr)
+	local sigChanged = lastModSig ~= nil and lastModSig ~= sig
+	lastModSig = sig
+
+	local char = lp.Character
+	local equipped = char and char:FindFirstChildOfClass("Tool")
+	local gunList = collectGunTools()
+	local equippedChanged = false
+
+	for _, t in ipairs(gunList) do
+		local rec = modTrack[t]
+		if not rec then
+			rec = {
+				ReloadTime = t:GetAttribute("ReloadTime"),
+				SpreadRadius = t:GetAttribute("SpreadRadius"),
+				FireRate = t:GetAttribute("FireRate"),
+			}
+			modTrack[t] = rec
+		end
+		local targetReload = rec.ReloadTime
+		local targetSpread = rec.SpreadRadius
+		local targetFire = rec.FireRate
+		if wantSpread then
+			targetSpread = 0
+		end
+		if wantFire then
+			targetFire = fr
+		end
+		local changed = false
+		if t:GetAttribute("ReloadTime") ~= targetReload then
+			pcall(function() t:SetAttribute("ReloadTime", targetReload) end)
+			changed = true
+		end
+		if t:GetAttribute("SpreadRadius") ~= targetSpread then
+			pcall(function() t:SetAttribute("SpreadRadius", targetSpread) end)
+			changed = true
+		end
+		if t:GetAttribute("FireRate") ~= targetFire then
+			pcall(function() t:SetAttribute("FireRate", targetFire) end)
+			changed = true
+		end
+		if changed and t == equipped then
+			equippedChanged = true
+		end
+	end
+
+	for t in pairs(modTrack) do
+		if t.Parent == nil then
+			modTrack[t] = nil
+		end
+	end
+
+	if (sigChanged or equippedChanged) and equipped and equipped:GetAttribute("ToolType") == "Gun" and not captureBusy then
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if hum then
+			pcall(function()
+				hum:UnequipTools()
+			end)
+			task.wait(0.05)
+			pcall(function()
+				hum:EquipTool(equipped)
+			end)
+			task.wait(0.05)
+		end
+	end
+end
+
+task.spawn(function()
+	while true do
+		task.wait(0.2)
+		pcall(applyGunMods)
+	end
+end)
+
+local CollectionService = game:GetService("CollectionService")
+local deathRemotes = ReplicatedStorage:WaitForChild("Remotes", 10)
+local giverPressedRemote = deathRemotes and deathRemotes:WaitForChild("GiverPressed", 10)
+
+local deathState = {
+	pos = nil,
+	at = 0,
+	killer = nil,
+}
+
+local tracerCache = {}
+
+do
+	local gr = ReplicatedStorage:WaitForChild("GunRemotes", 10)
+	local replicateEvent = gr and gr:WaitForChild("ReplicateEvent", 10)
+	if replicateEvent and replicateEvent.OnClientEvent then
+		replicateEvent.OnClientEvent:Connect(function(batch)
+			if type(batch) ~= "table" then
+				return
+			end
+			local now = os.clock()
+			for _, entry in ipairs(batch) do
+				if type(entry) == "table" then
+					local origin = entry[1]
+					local hitPos = entry[2]
+					if origin and hitPos and origin.X and hitPos.X then
+						tracerCache[#tracerCache + 1] = { t = now, origin = origin, hitPos = hitPos }
+						if #tracerCache > 40 then
+							table.remove(tracerCache, 1)
+						end
+					end
+				end
+			end
+		end)
+	end
+end
+
+local function charRootPos(char)
+	if not char then
+		return nil
+	end
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+	if hrp and hrp.Position then
+		return hrp.Position
+	end
+	local torso = char:FindFirstChild("Torso")
+	if torso and torso.Position then
+		return torso.Position
+	end
+	return nil
+end
+
+local function charHeadPos(char)
+	if not char then
+		return nil
+	end
+	local head = char:FindFirstChild("Head")
+	if head and head.Position then
+		return head.Position
+	end
+	return charRootPos(char)
+end
+
+local function findKillerFromTracers(deathPos)
+	if not deathPos then
+		return nil
+	end
+	local now = os.clock()
+	for i = #tracerCache, 1, -1 do
+		local rec = tracerCache[i]
+		if (now - rec.t) <= 4 and (rec.hitPos - deathPos).Magnitude <= 10 then
+			for _, p in ipairs(Players:GetPlayers()) do
+				if p ~= lp then
+					local hp = charHeadPos(p.Character)
+					if hp and (rec.origin - hp).Magnitude <= 4 then
+						return p
+					end
+				end
+			end
+		end
+	end
+	local best, bestD = nil, 80
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= lp then
+			local char = p.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			local pos = charRootPos(char)
+			if hum and hum.Health > 0 and pos then
+				local d = (pos - deathPos).Magnitude
+				if d < bestD then
+					best = p
+					bestD = d
+				end
+			end
+		end
+	end
+	return best
+end
+
+local function countMyTools()
+	local n = 0
+	local char = lp.Character
+	if char then
+		for _, c in ipairs(char:GetChildren()) do
+			if c:IsA("Tool") then
+				n += 1
+			end
+		end
+	end
+	local bp = lp:FindFirstChildOfClass("Backpack")
+	if bp then
+		for _, c in ipairs(bp:GetChildren()) do
+			if c:IsA("Tool") then
+				n += 1
+			end
+		end
+	end
+	return n
+end
+
+local function findGunGivers(selected)
+	local list = {}
+	local seen = {}
+	local teamName = (lp.Team and lp.Team.Name) or ""
+	local function addGiver(g)
+		if not g or seen[g] then
+			return
+		end
+		seen[g] = true
+		local toolName = g:GetAttribute("ToolName")
+		if not (toolName and selected[toolName]) then
+			return
+		end
+		local okTags, tags = pcall(function()
+			return CollectionService:GetTags(g)
+		end)
+		if okTags and type(tags) == "table" then
+			local hasTeamTag, teamOk = false, false
+			for _, tag in ipairs(tags) do
+				if tag == "Team_Any" or tag == ("Team_" .. teamName) then
+					teamOk = true
+				end
+				if string.sub(tag, 1, 5) == "Team_" then
+					hasTeamTag = true
+				end
+			end
+			if hasTeamTag and not teamOk then
+				return
+			end
+		end
+		local basePart = g.PrimaryPart
+		if not (basePart and basePart.Position) then
+			for _, d in ipairs(g:GetChildren()) do
+				if d:IsA("BasePart") and d.Position then
+					basePart = d
+					break
+				end
+			end
+		end
+		if not (basePart and basePart.Position) then
+			pcall(function()
+				for _, d in ipairs(g:GetDescendants()) do
+					if d:IsA("BasePart") and d.Position then
+						basePart = d
+						break
+					end
+				end
+			end)
+		end
+		local pos = basePart and basePart.Position or g.Position
+		if not pos then
+			return
+		end
+		list[#list + 1] = { giver = g, pos = pos, toolName = toolName }
+	end
+	local ok1, tagged1 = pcall(function()
+		return CollectionService:GetTagged("Giver")
+	end)
+	if ok1 and type(tagged1) == "table" then
+		for _, g in ipairs(tagged1) do
+			addGiver(g)
+		end
+	end
+	local ok2, tagged2 = pcall(function()
+		return CollectionService:GetTagged("TouchGiver")
+	end)
+	if ok2 and type(tagged2) == "table" then
+		for _, g in ipairs(tagged2) do
+			addGiver(g)
+		end
+	end
+	return list
+end
+
+local function groundPosAt(pos, excludeList)
+	if not (pos and pos.X) then
+		return nil
+	end
+	if pos.Y < -50 or pos.Y > 10000 or math.abs(pos.X) > 20000 or math.abs(pos.Z) > 20000 then
+		return nil
+	end
+	local hit = nil
+	pcall(function()
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		local ex = {}
+		for _, inst in ipairs(excludeList or {}) do
+			if inst then
+				ex[#ex + 1] = inst
+			end
+		end
+		if Players and Players.GetPlayers then
+			for _, p in ipairs(Players:GetPlayers()) do
+				if p.Character then
+					ex[#ex + 1] = p.Character
+				end
+			end
+		end
+		params.FilterDescendantsInstances = ex
+		local res = workspace:Raycast(pos + Vector3.new(0, 2, 0), Vector3.new(0, -120, 0), params)
+		if res and res.Position then
+			hit = res.Position
+		end
+	end)
+	if hit and hit.Y > -50 then
+		return hit + Vector3.new(0, 3.2, 0)
+	end
+	if pos.Y > -20 then
+		return pos + Vector3.new(0, 3, 0)
+	end
+	return nil
+end
+
+local function teleportChar(char, hrp, dest, label, maxTry)
+	if not (char and hrp and dest) then
+		return false
+	end
+	maxTry = maxTry or 3
+	for attempt = 1, maxTry do
+		local h = (hrp and hrp.Parent) and hrp or char:FindFirstChild("HumanoidRootPart")
+		if not (h and h.Parent) then
+			return false
+		end
+		local okSet = pcall(function()
+			h.CFrame = CFrame.new(dest)
+		end)
+		if not okSet then
+			pcall(function()
+				h.Position = dest
+			end)
+		end
+		pcall(function()
+			h.AssemblyLinearVelocity = Vector3.zero
+		end)
+		pcall(function()
+			h.AssemblyAngularVelocity = Vector3.zero
+		end)
+		local humNow = char:FindFirstChildOfClass("Humanoid")
+		if humNow then
+			pcall(function()
+				humNow.Jump = false
+			end)
+		end
+		task.wait(0.07)
+		local h2 = (hrp and hrp.Parent) and hrp or char:FindFirstChild("HumanoidRootPart")
+		if h2 and h2.Parent and (h2.Position - dest).Magnitude <= 8 then
+			pcall(function()
+				h2.AssemblyLinearVelocity = Vector3.zero
+			end)
+			pcall(function()
+				h2.AssemblyAngularVelocity = Vector3.zero
+			end)
+			return true
+		end
+		task.wait(0.08 * attempt)
+	end
+	return false
+end
+
+local function ensureCameraSubject(char)
+	local cam = workspace.CurrentCamera
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not (cam and hum) then
+		return
+	end
+	local subj = cam.CameraSubject
+	if subj == hum then
+		return
+	end
+	local stale = (subj == nil) or (subj.Parent == nil)
+	if not stale then
+		pcall(function()
+			stale = subj:IsA("Humanoid") and subj.Health <= 0
+		end)
+	end
+	if stale then
+		pcall(function()
+			cam.CameraSubject = hum
+		end)
+	end
+end
+
+local function grabGunAfterRespawn(myChar, hrp)
+	local sel = Options.PL_DeathGuns and Options.PL_DeathGuns.Value
+	if type(sel) ~= "table" or not sel then
+		return 0
+	end
+	local selected = {}
+	for k, v in pairs(sel) do
+		if type(k) == "string" and v == true then
+			selected[k] = true
+		elseif type(k) == "number" and type(v) == "string" then
+			selected[v] = true
+		end
+	end
+	local gunList = {}
+	for _, n in ipairs(GUN_NAME_LIST) do
+		if selected[n] then
+			gunList[#gunList + 1] = n
+		end
+	end
+	if #gunList == 0 then
+		return 0
+	end
+	local settle = (Options.PL_DeathGrabSettle and Options.PL_DeathGrabSettle.Value) or 0.2
+	local gotCount = 0
+	for _, gunName in ipairs(gunList) do
+		local humNow = myChar:FindFirstChildOfClass("Humanoid")
+		if not (humNow and humNow.Health > 0) then
+			break
+		end
+		local cands = findGunGivers({ [gunName] = true })
+		if #cands == 0 then
+			continue
+		end
+		local curHrp = (hrp and hrp.Parent) and hrp or myChar:FindFirstChild("HumanoidRootPart")
+		local myPos = curHrp and curHrp.Position
+		local ref = myPos or deathState.pos
+		local best, bestD = nil, math.huge
+		for _, c in ipairs(cands) do
+			local d = (c.pos - ref).Magnitude
+			if d < bestD then
+				best = c
+				bestD = d
+			end
+		end
+		if not best then
+			continue
+		end
+
+		local dest = groundPosAt(best.pos, { myChar, best.giver })
+		if not dest then
+			continue
+		end
+		if not teleportChar(myChar, hrp, dest, "前往拿枪点 " .. gunName, 3) then
+			continue
+		end
+		local near = false
+		for _ = 1, 12 do
+			local h = myChar:FindFirstChild("HumanoidRootPart")
+			if h and h.Parent and (h.Position - best.pos).Magnitude <= 11 then
+				near = true
+				break
+			end
+			task.wait(0.03)
+		end
+		if not near then
+			continue
+		end
+		if settle > 0 then
+			task.wait(settle)
+		end
+
+		local got = false
+		for try = 1, 2 do
+			local before = countMyTools()
+			if giverPressedRemote then
+				pcall(function()
+					giverPressedRemote:FireServer(best.giver)
+				end)
+			end
+			for _ = 1, 30 do
+				task.wait(0.02)
+				if countMyTools() > before then
+					got = true
+					break
+				end
+			end
+			if got then
+				break
+			end
+			if try < 2 then
+				task.wait(0.1)
+			end
+		end
+		if got then
+			gotCount += 1
+		end
+	end
+	return gotCount
+end
+
+local deathGen = 0
+
+local function onRespawn(newChar)
+	deathGen += 1
+	local myGen = deathGen
+	task.spawn(function()
+		if not (Toggles.PL_DeathMaster and Toggles.PL_DeathMaster.Value) then
+			return
+		end
+		local hum, hrp
+		for _ = 1, 120 do
+			if myGen ~= deathGen then
+				return
+			end
+			hum = newChar:FindFirstChildOfClass("Humanoid")
+			hrp = newChar:FindFirstChild("HumanoidRootPart")
+			if hum and hrp and hum.Health > 0 then
+				break
+			end
+			task.wait(0.03)
+		end
+		if not (hum and hrp) or myGen ~= deathGen then
+			return
+		end
+		local spawnWait = (Options.PL_DeathRespawnWait and Options.PL_DeathRespawnWait.Value) or 0.5
+		if spawnWait > 0 then
+			task.wait(spawnWait)
+		end
+		if myGen ~= deathGen then
+			return
+		end
+		hum = newChar:FindFirstChildOfClass("Humanoid")
+		hrp = newChar:FindFirstChild("HumanoidRootPart")
+		if not (hum and hrp and hum.Health > 0) then
+			return
+		end
+		ensureCameraSubject(newChar)
+
+		if Toggles.PL_DeathGrab and Toggles.PL_DeathGrab.Value then
+			grabGunAfterRespawn(newChar, hrp)
+			if myGen ~= deathGen then
+				return
+			end
+			hum = newChar:FindFirstChildOfClass("Humanoid")
+			hrp = newChar:FindFirstChild("HumanoidRootPart")
+			if not (hum and hrp and hum.Health > 0) then
+				return
+			end
+			local returnWait = tonumber(Options.PL_DeathReturnWait and Options.PL_DeathReturnWait.Value) or 0.3
+			if returnWait > 0 then
+				task.wait(returnWait)
+			end
+			if myGen ~= deathGen then
+				return
+			end
+		end
+
+		if Toggles.PL_DeathTeleport and Toggles.PL_DeathTeleport.Value then
+			local destMode = (Options.PL_DeathDest and Options.PL_DeathDest.Value) or "传送至死亡点"
+			local targetPos, label
+			if destMode == "传送至击杀者点" then
+				local killer = deathState.killer
+				local kpos = killer and charRootPos(killer.Character)
+				if kpos then
+					local dest = groundPosAt(kpos + Vector3.new(0, 0, 2.5), killer.Character and { killer.Character } or nil)
+					if dest then
+						targetPos = dest
+						label = "传送至击杀者 " .. killer.Name
+					end
+				end
+				if not targetPos then
+					local dp = deathState.pos
+					local dest = dp and groundPosAt(dp, { newChar })
+					if dest then
+						targetPos = dest
+						label = "击杀者已失效 回退死亡点"
+					end
+				end
+			else
+				local dp = deathState.pos
+				local dest = dp and groundPosAt(dp, { newChar })
+				if dest then
+					targetPos = dest
+					label = "传送至死亡点"
+				end
+			end
+			if targetPos then
+				teleportChar(newChar, hrp, targetPos, label, 3)
+				ensureCameraSubject(newChar)
+			end
+		end
+	end)
+end
+
+local deathBoundChar = nil
+
+local function bindDeathChar(char)
+	if not char or deathBoundChar == char then
+		return
+	end
+	deathBoundChar = char
+	task.spawn(function()
+		local hum
+		for _ = 1, 60 do
+			hum = char:FindFirstChildOfClass("Humanoid")
+			if hum then
+				break
+			end
+			task.wait(0.05)
+		end
+		if not (hum and hum.Died) then
+			return
+		end
+		hum.Died:Connect(function()
+			local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso")
+			local pos = root and root.Position or nil
+			deathState.pos = pos
+			deathState.at = os.clock()
+			deathState.killer = findKillerFromTracers(pos)
+		end)
+	end)
+end
+
+if lp.CharacterAdded then
+	lp.CharacterAdded:Connect(function(char)
+		bindDeathChar(char)
+		onRespawn(char)
+	end)
+end
+bindDeathChar(lp.Character)
+]=====]
+	local fn, err = (loadstring or load)(PLBreadSource, '=PLBreadRage')
+	if not fn then
+		warn('移植代码编译失败: ' .. tostring(err))
+		pcall(function()
+			game:GetService('StarterGui'):SetCore('SendNotification', { Title = 'yz', Text = '编译失败: ' .. tostring(err), Duration = 8 })
+		end)
+	else
+		local ok, res = pcall(fn)
+		if not ok then
+			warn('［］] 移植代码执行失败: ' .. tostring(res))
+			pcall(function()
+				game:GetService('StarterGui'):SetCore('SendNotification', { Title = '加载失败', Text = tostring(res), Duration = 8 })
+			end)
+		else
+			pcall(function() Library:Notify({ Title = ' YZ', Description = '加载完成', Time = 5 }) end)
+		end
+	end
+	_G.PLBreadRageCtx = nil
+	if typeof(getgenv) == 'function' then pcall(function() getgenv().PLBreadRageCtx = nil end) end
+end
+end
+
 
 -- Tool ammo synchronization & tracking
 local currentToolConnection = nil
@@ -30952,10 +32295,6 @@ do
         end
 
         if mode == 'RageBot / Current' then
-            if rageTargetPart and rageTargetPart.Parent then
-                local p = Players:GetPlayerFromCharacter(rageTargetPart.Parent)
-                if p and IsValidTarget(p) then return p, rageTargetPart end
-            end
             if targetPartCache and targetPartCache.Parent then
                 local p = Players:GetPlayerFromCharacter(targetPartCache.Parent)
                 if p and IsValidTarget(p) then return p, targetPartCache end
@@ -31193,7 +32532,17 @@ do
     end)
 end
 
--- ESP
+-- ============================================================
+-- ESP（Pro 版）
+-- 渲染引擎完整移植自 WXHUB 竞争对手的 boundingboxesp 引擎：
+--   · ScreenGui 渲染（不再用 Drawing 画粗线），8 角点投影精确贴合角色
+--   · 方框：黑色双层描边 + 抖光渐变描边（可动画旋转）
+--   · 方框填充：斜向渐变半透明填充
+--   · 名称：方框上沿波浪渐变名牌（可动画），同步 [hacker] 标记
+--   · 血条：左侧流光血条 + 血量数值跟随血条
+--   · 武器信息：右侧 武器名称 / 弹药 / 换弹动画（监狱人生适配：读 Tool 属性）
+--   · 保留旧功能：高亮 / 骨骼 / 护盾 / 旧版胶囊名牌 / 无血条时的血量数值
+-- ============================================================
 local espObjects = {}
 local ESPFolder = Instance.new("Folder")
 ESPFolder.Name = "CustomESP"
@@ -31218,6 +32567,7 @@ local function espColorForCategory(cat)
     if cat == 'Guard' then return Options.ESPGuardsColor.Value end
     if cat == 'Hostile' then return Options.ESPHostileColor.Value end
     if cat == 'Criminal' then return Options.ESPCriminalsColor.Value end
+    if Options.ESPOthersColor then return Options.ESPOthersColor.Value end
     return Color3.new(1, 1, 1)
 end
 
@@ -31226,7 +32576,23 @@ local function rainbowToggleForCategory(cat)
     if cat == 'Guard' then return Toggles.ESPGuardsRainbow.Value end
     if cat == 'Hostile' then return Toggles.ESPHostileRainbow.Value end
     if cat == 'Criminal' then return Toggles.ESPCriminalsRainbow.Value end
+    if Toggles.ESPOthersRainbow then return Toggles.ESPOthersRainbow.Value end
     return false
+end
+
+-- 类别过滤：四个类别开关全关时保持旧行为（显示所有人），
+-- 只要打开了任意一个类别开关，就只显示勾选的类别
+local function categoryVisible(cat)
+    local anyOn = (Toggles.ESPInmates and Toggles.ESPInmates.Value)
+        or (Toggles.ESPGuards and Toggles.ESPGuards.Value)
+        or (Toggles.ESPHostile and Toggles.ESPHostile.Value)
+        or (Toggles.ESPOthers and Toggles.ESPOthers.Value)
+    if not anyOn then return true end
+    if cat == 'Inmate' then return Toggles.ESPInmates.Value end
+    if cat == 'Guard' then return Toggles.ESPGuards.Value end
+    if cat == 'Hostile' then return Toggles.ESPHostile.Value end
+    if cat == 'Criminal' then return Toggles.ESPCriminals.Value end
+    return Toggles.ESPOthers ~= nil and Toggles.ESPOthers.Value
 end
 
 local function playerHasShield(player, char)
@@ -31254,6 +32620,7 @@ local function removeESP(player)
     if obj then obj.cleanup() end
     espObjects[player] = nil
 end
+
 
 -- 头顶名牌（仿截图：深色圆角胶囊 + 状态点 + 距离小牌）
 -- 用屏幕空间绘制（ScreenGui + WorldToViewportPoint）：
@@ -31653,19 +33020,24 @@ function WXUpdateNameTag(pill, player, char, color)
     end
 end
 
-local function createESP(player)
+-- ---------- 旧版附加件：高亮 / 骨骼 / 护盾 / 旧版胶囊名牌 / 血量数值兜底 ----------
+-- 方框 / 名称 / 血条 / 武器信息已全部交给下方 Pro 引擎渲染
+local proTrack, proStep, proSetAllHidden
+
+local function createLegacyExtras(player)
     if espObjects[player] then return end
     local hl = nil
     local skeletonLines = {}
-    local boxLines = {}
-    local weaponText = nil
     local nameTag = nil
     local hpCounter = nil
     local shieldText = nil
 
     local function makeLine()
         local l = Drawing.new("Line")
-        l.Visible = false l.Color = Color3.new(1,1,1) l.Thickness = 1 l.Transparency = 1
+        l.Visible = false
+        l.Color = Color3.new(1, 1, 1)
+        l.Thickness = 1
+        l.Transparency = 1
         return l
     end
 
@@ -31698,16 +33070,9 @@ local function createESP(player)
     local function cleanupAll()
         if hl and hl.Parent then hl:Destroy() hl = nil end
         for _, l in pairs(skeletonLines) do pcall(function() l:Remove() end) end
-        for _, l in pairs(boxLines) do pcall(function() l:Remove() end) end
-        if weaponText then pcall(function() weaponText:Remove() end) weaponText = nil end
         if nameTag then pcall(function() nameTag:Destroy() end) nameTag = nil end
         if hpCounter then pcall(function() hpCounter:Remove() end) hpCounter = nil end
         if shieldText then pcall(function() shieldText:Remove() end) shieldText = nil end
-        local obj = espObjects[player]
-        if obj then
-            if obj.healthBarBg then pcall(function() obj.healthBarBg:Remove() end) end
-            if obj.healthBarFill then pcall(function() obj.healthBarFill:Remove() end) end
-        end
         espObjects[player] = nil
     end
 
@@ -31724,32 +33089,61 @@ local function createESP(player)
 
                 local cat = getPlayerCategory(player)
                 local ec = espColorForCategory(cat)
-                if not ec then ec = Color3.new(1,1,1) end
                 if cat and rainbowToggleForCategory(cat) then ec = Color3.fromHSV(rainbowHue, 1, 1) end
+                local visible = categoryVisible(cat)
 
-                -- Highlight
-                if Toggles.ESPHighlight.Value then
+                -- Highlight（高亮）
+                if visible and Toggles.ESPHighlight.Value then
                     if not hl or not hl.Parent then
-                        hl = Instance.new("Highlight") hl.FillTransparency = 0.6 hl.OutlineTransparency = 0
-                        hl.FillColor = ec hl.OutlineColor = ec hl.Adornee = char hl.Parent = ESPFolder
+                        hl = Instance.new("Highlight")
+                        hl.FillTransparency = 0.6
+                        hl.OutlineTransparency = 0
+                        hl.Adornee = char
+                        hl.Parent = ESPFolder
                     end
-                    hl.FillColor = ec hl.OutlineColor = ec
-                elseif hl and hl.Parent then hl:Destroy() hl = nil end
+                    hl.Enabled = true
+                    hl.FillColor = ec
+                    hl.OutlineColor = ec
+                elseif hl and hl.Parent then
+                    hl:Destroy()
+                    hl = nil
+                end
 
-                -- Box ESP
-                if Toggles.ESPBox.Value then
-                    local tl, br = getBoxBounds(char)
-                    if tl and br then
-                        if not boxLines[1] then for i = 1, 4 do boxLines[i] = makeLine() end end
-                        boxLines[1].From = Vector2.new(tl.X, tl.Y) boxLines[1].To = Vector2.new(br.X, tl.Y) boxLines[1].Color = ec boxLines[1].Thickness = 1.5 boxLines[1].Visible = true
-                        boxLines[2].From = Vector2.new(tl.X, br.Y) boxLines[2].To = Vector2.new(br.X, br.Y) boxLines[2].Color = ec boxLines[2].Thickness = 1.5 boxLines[2].Visible = true
-                        boxLines[3].From = Vector2.new(tl.X, tl.Y) boxLines[3].To = Vector2.new(tl.X, br.Y) boxLines[3].Color = ec boxLines[3].Thickness = 1.5 boxLines[3].Visible = true
-                        boxLines[4].From = Vector2.new(br.X, tl.Y) boxLines[4].To = Vector2.new(br.X, br.Y) boxLines[4].Color = ec boxLines[4].Thickness = 1.5 boxLines[4].Visible = true
-                    else for _, l in pairs(boxLines) do l.Visible = false end end
-                else for _, l in pairs(boxLines) do l.Visible = false end end
+                -- Skeleton（骨骼）
+                if visible and Toggles.ESPSkeleton.Value then
+                    local bones = {
+                        { "Head", "UpperTorso" }, { "UpperTorso", "LowerTorso" },
+                        { "UpperTorso", "LeftUpperArm" }, { "LeftUpperArm", "LeftLowerArm" }, { "LeftLowerArm", "LeftHand" },
+                        { "UpperTorso", "RightUpperArm" }, { "RightUpperArm", "RightLowerArm" }, { "RightLowerArm", "RightHand" },
+                        { "LowerTorso", "LeftUpperLeg" }, { "LeftUpperLeg", "LeftLowerLeg" }, { "LeftLowerLeg", "LeftFoot" },
+                        { "LowerTorso", "RightUpperLeg" }, { "RightUpperLeg", "RightLowerLeg" }, { "RightLowerLeg", "RightFoot" },
+                    }
+                    for i, pair in ipairs(bones) do
+                        if not skeletonLines[i] then skeletonLines[i] = makeLine() end
+                        local from = char:FindFirstChild(pair[1])
+                        local to = char:FindFirstChild(pair[2])
+                        if from and to then
+                            local fs = worldToScreen(from.Position)
+                            local ts = worldToScreen(to.Position)
+                            if fs and ts then
+                                skeletonLines[i].From = fs
+                                skeletonLines[i].To = ts
+                                skeletonLines[i].Color = ec
+                                skeletonLines[i].Thickness = 1.5
+                                skeletonLines[i].Visible = true
+                            else
+                                skeletonLines[i].Visible = false
+                            end
+                        else
+                            skeletonLines[i].Visible = false
+                        end
+                    end
+                else
+                    for _, l in pairs(skeletonLines) do l.Visible = false end
+                end
 
-                -- Name ESP（仿截图：头顶深色圆角名牌 + 状态点 + 距离）
-                if Toggles.ESPName.Value then
+                -- 旧版胶囊名牌（头顶名牌）
+                if visible and Toggles.ESPNameTag and Toggles.ESPNameTag.Value then
                     if not nameTag or not nameTag.Parent then
                         nameTag = WXBuildNameTag(player)
                     end
@@ -31760,103 +33154,32 @@ local function createESP(player)
                     nameTag.Visible = false
                 end
 
-                -- Skeleton ESP
-                if Toggles.ESPSkeleton.Value then
-                    local bones = {
-                        {"Head", "UpperTorso"}, {"UpperTorso", "LowerTorso"},
-                        {"UpperTorso", "LeftUpperArm"}, {"LeftUpperArm", "LeftLowerArm"}, {"LeftLowerArm", "LeftHand"},
-                        {"UpperTorso", "RightUpperArm"}, {"RightUpperArm", "RightLowerArm"}, {"RightLowerArm", "RightHand"},
-                        {"LowerTorso", "LeftUpperLeg"}, {"LeftUpperLeg", "LeftLowerLeg"}, {"LeftLowerLeg", "LeftFoot"},
-                        {"LowerTorso", "RightUpperLeg"}, {"RightUpperLeg", "RightLowerLeg"}, {"RightLowerLeg", "RightFoot"},
-                    }
-                    for i, pair in ipairs(bones) do
-                        if not skeletonLines[i] then skeletonLines[i] = makeLine() end
-                        local from = char:FindFirstChild(pair[1])
-                        local to = char:FindFirstChild(pair[2])
-                        if from and to then
-                            local fs = worldToScreen(from.Position)
-                            local ts = worldToScreen(to.Position)
-                            if fs and ts then
-                                skeletonLines[i].From = fs skeletonLines[i].To = ts
-                                skeletonLines[i].Color = ec skeletonLines[i].Thickness = 1.5 skeletonLines[i].Visible = true
-                            else skeletonLines[i].Visible = false end
-                        else skeletonLines[i].Visible = false end
-                    end
-                else for _, l in pairs(skeletonLines) do l.Visible = false end end
-
-                -- Health Bar
-                if Toggles.ESPHealthBar.Value then
-                    local tl2, br2 = getBoxBounds(char)
-                    if tl2 and br2 then
-                        local bw = 3
-                        local bx = tl2.X - bw - 2
-                        local bH = br2.Y - tl2.Y
-                        if not espObjects[player].healthBarBg then
-                            espObjects[player].healthBarBg = Drawing.new("Line")
-                            espObjects[player].healthBarBg.ZIndex = 26
-                        end
-                        local bg = espObjects[player].healthBarBg
-                        bg.From = Vector2.new(bx, tl2.Y)
-                        bg.To = Vector2.new(bx, br2.Y)
-                        bg.Color = Color3.new(0, 0, 0)
-                        bg.Thickness = bw + 1
-                        bg.Visible = true
-                        local hp = math.clamp(hum.Health / hum.MaxHealth, 0, 1)
-                        if not espObjects[player].healthBarFill then
-                            espObjects[player].healthBarFill = Drawing.new("Line")
-                            espObjects[player].healthBarFill.ZIndex = 27
-                        end
-                        local fill = espObjects[player].healthBarFill
-                        fill.From = Vector2.new(bx, br2.Y)
-                        fill.To = Vector2.new(bx, br2.Y - bH * hp)
-                        fill.Color = ec
-                        fill.Thickness = bw
-                        fill.Visible = true
-                    else
-                        if espObjects[player].healthBarBg then espObjects[player].healthBarBg.Visible = false end
-                        if espObjects[player].healthBarFill then espObjects[player].healthBarFill.Visible = false end
-                    end
-                else
-                    if espObjects[player] and espObjects[player].healthBarBg then espObjects[player].healthBarBg.Visible = false end
-                    if espObjects[player] and espObjects[player].healthBarFill then espObjects[player].healthBarFill.Visible = false end
-                end
-
-                -- HP Counter（三段式名牌里已经有血量数字，这里就不再单独画，免得重复）
+                -- 血量数值：血条关闭时才用旧版 Drawing 画（血条开启时由 Pro 引擎画在血条旁边）
                 local hpInsideTag = WXNameTagBarStyle and WXNameTagBarStyle()
-                    and Toggles.ESPName and Toggles.ESPName.Value
-                if Toggles.ESPHPCounter.Value and not hpInsideTag then
+                    and Toggles.ESPNameTag and Toggles.ESPNameTag.Value
+                if visible and Toggles.ESPHPCounter.Value and not Toggles.ESPHealthBar.Value and not hpInsideTag then
                     local tl2, br2 = getBoxBounds(char)
                     if tl2 and br2 then
                         if not hpCounter then
                             hpCounter = Drawing.new("Text")
-                            hpCounter.Size = 12 hpCounter.Center = true hpCounter.Outline = true hpCounter.Font = 2
+                            hpCounter.Size = 12
+                            hpCounter.Center = true
+                            hpCounter.Outline = true
+                            hpCounter.Font = 2
                         end
                         hpCounter.Text = math.floor(hum.Health) .. "/" .. math.floor(hum.MaxHealth)
                         hpCounter.Position = Vector2.new(tl2.X - 25, (tl2.Y + br2.Y) / 2)
                         hpCounter.Color = ec
                         hpCounter.Visible = true
-                    elseif hpCounter then hpCounter.Visible = false end
-                elseif hpCounter then hpCounter.Visible = false end
+                    elseif hpCounter then
+                        hpCounter.Visible = false
+                    end
+                elseif hpCounter then
+                    hpCounter.Visible = false
+                end
 
-                -- Weapon ESP
-                if Toggles.ESPWeapon.Value then
-                    local tl2, br2 = getBoxBounds(char)
-                    if tl2 and br2 then
-                        local tool = char:FindFirstChildOfClass("Tool")
-                        local wName = tool and tool.Name or ""
-                        if not weaponText then
-                            weaponText = Drawing.new("Text")
-                            weaponText.Size = 13 weaponText.Center = true weaponText.Outline = true weaponText.Font = 2
-                        end
-                        weaponText.Position = Vector2.new((tl2.X + br2.X) / 2, br2.Y + 5)
-                        weaponText.Text = wName
-                        weaponText.Color = ec
-                        weaponText.Visible = wName ~= ""
-                    elseif weaponText then weaponText.Visible = false end
-                elseif weaponText then weaponText.Visible = false end
-
-                -- Shield ESP
-                if Toggles.ESPShield and Toggles.ESPShield.Value then
+                -- Shield（护盾）
+                if visible and Toggles.ESPShield and Toggles.ESPShield.Value then
                     local hasShield = playerHasShield(player, char)
                     if hasShield then
                         local tl2, br2 = getBoxBounds(char)
@@ -31890,23 +33213,949 @@ local function createESP(player)
     }
 end
 
-Players.PlayerRemoving:Connect(removeESP)
+-- ==================================================================
+-- Pro ESP 引擎（完整移植自 WXHUB 竞争对手 boundingboxesp 引擎）
+-- ScreenGui 渲染：方框 / 抖光 / 填充 / 名称波浪渐变 / 流光血条 / 武器信息
+-- ==================================================================
+do
+    local proHost = nil
+    pcall(function()
+        if gethui then proHost = gethui() end
+    end)
+    if not proHost then
+        proHost = game:GetService('CoreGui')
+    end
+
+    -- 重复执行时先清掉上一轮的引擎界面（顶部的 YZ* 清理也会兜底）
+    pcall(function()
+        local stale = proHost:FindFirstChild('YZProESP')
+        while stale do
+            stale:Destroy()
+            stale = proHost:FindFirstChild('YZProESP')
+        end
+    end)
+
+    local proGui = Instance.new('ScreenGui')
+    proGui.Name = 'YZProESP'
+    proGui.ResetOnSpawn = false
+    proGui.IgnoreGuiInset = true
+    proGui.DisplayOrder = 9300
+    proGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    pcall(function()
+        if syn and syn.protect_gui then
+            syn.protect_gui(proGui)
+        end
+    end)
+    proGui.Parent = proHost
+    if not proGui.Parent then
+        pcall(function()
+            proGui.Parent = LP:WaitForChild('PlayerGui')
+        end)
+    end
+
+    local proCamera = workspace.CurrentCamera
+    local proEntities = {}
+
+    workspace:GetPropertyChangedSignal('CurrentCamera'):Connect(function()
+        proCamera = workspace.CurrentCamera
+    end)
+
+    -- 常量（与竞品 boundingboxesp 保持一致）
+    local PRO_CULL_DISTANCE_SQ = 6250000      -- 2500 studs 外不绘制
+    local PRO_FILL_ROTATION = 90
+    local PRO_BAR_WIDTH = 2
+    local PRO_BAR_GAP = 4
+    local PRO_BAR_GAP_SCALE = 0.03
+    local PRO_BAR_GAP_MIN = 3
+    local PRO_INFO_GAP = 5
+    local PRO_INFO_GAP_SCALE = 0.03
+    local PRO_INFO_GAP_MIN = 3
+    local PRO_POLL_INTERVAL = 0.1
+    local PRO_DOTS_SPEED = 3
+    local PRO_RELOAD_FRAMES = { '换弹中', '换弹中.', '换弹中..', '换弹中...' }
+    local PRO_NO_WEAPON = '[空手]'
+    local PRO_WHITE = Color3.new(1, 1, 1)
+    local PRO_DIM = Color3.new(0.45, 0.45, 0.45)
+
+    local PRO_LIMB_NAMES = {
+        ['Head'] = true,
+        ['UpperTorso'] = true,
+        ['LowerTorso'] = true,
+        ['LeftUpperArm'] = true,
+        ['LeftLowerArm'] = true,
+        ['LeftHand'] = true,
+        ['RightUpperArm'] = true,
+        ['RightLowerArm'] = true,
+        ['RightHand'] = true,
+        ['LeftUpperLeg'] = true,
+        ['LeftLowerLeg'] = true,
+        ['LeftFoot'] = true,
+        ['RightUpperLeg'] = true,
+        ['RightLowerLeg'] = true,
+        ['RightFoot'] = true,
+        ['Torso'] = true,
+        ['Left Arm'] = true,
+        ['Right Arm'] = true,
+        ['Left Leg'] = true,
+        ['Right Leg'] = true,
+    }
+
+    local PRO_CORNERS = {
+        Vector3.new(-1, -1, -1),
+        Vector3.new(-1, -1, 1),
+        Vector3.new(-1, 1, -1),
+        Vector3.new(-1, 1, 1),
+        Vector3.new(1, -1, -1),
+        Vector3.new(1, -1, 1),
+        Vector3.new(1, 1, -1),
+        Vector3.new(1, 1, 1),
+    }
+
+    -- 选项读取（带兜底默认值）
+    local function proTog(flag)
+        local t = Toggles[flag]
+        return t ~= nil and t.Value == true
+    end
+
+    local function proNum(flag, default)
+        local o = Options[flag]
+        if o and tonumber(o.Value) then
+            return tonumber(o.Value)
+        end
+        return default
+    end
+
+    local function proCol(flag, default)
+        local o = Options[flag]
+        if o and typeof(o.Value) == 'Color3' then
+            return o.Value
+        end
+        return default
+    end
+
+    -- 字体解析：优先使用环境里已缓存的自定义像素字体（例如竞品兼容层下载好的），
+    -- 否则用内置 Enum 字体近似（ProggyClean → Code，Minecraftia → Arcade）
+    local PRO_FONT_ENUMS = {
+        ['ProggyClean'] = Enum.Font.Code,
+        ['ProggyTiny'] = Enum.Font.Code,
+        ['Tahoma'] = Enum.Font.RobotoCondensed,
+        ['Verdana'] = Enum.Font.Roboto,
+        ['SmallestPixel'] = Enum.Font.Arcade,
+        ['Minecraftia'] = Enum.Font.Arcade,
+        ['Tahoma Bold'] = Enum.Font.SourceSansBold,
+        ['Gotham'] = Enum.Font.GothamBold,
+        ['Arcade'] = Enum.Font.Arcade,
+        ['Code'] = Enum.Font.Code,
+    }
+    local proFontCache = {}
+
+    local function proResolveFont(name)
+        local hit = proFontCache[name]
+        if hit then return hit end
+        local font = nil
+        pcall(function()
+            local tbl = getgenv and getgenv().fonts
+            if tbl then
+                font = rawget(tbl, name)
+            end
+        end)
+        if not font then
+            pcall(function()
+                font = Font.fromEnum(PRO_FONT_ENUMS[name] or Enum.Font.Code)
+            end)
+        end
+        if not font then
+            pcall(function()
+                font = Font.new('rbxasset://fonts/families/SourceSansPro.json')
+            end)
+        end
+        proFontCache[name] = font
+        return font
+    end
+
+    local function proFont()
+        return proResolveFont(tostring(Options.ESPFont and Options.ESPFont.Value or 'ProggyClean'))
+    end
+
+    -- 渐变序列（竞品同款算法）
+    local function proWaveSequence(startColor, endColor, bands)
+        local pointsPerBand = math.floor(19 / bands)
+        local totalPoints = pointsPerBand * bands
+        local points = table.create(totalPoints + 1)
+        for index = 0, totalPoints do
+            local alpha = index / totalPoints
+            local wave = 0.5 - 0.5 * math.cos(alpha * bands * math.pi * 2)
+            points[index + 1] = ColorSequenceKeypoint.new(alpha, startColor:Lerp(endColor, wave))
+        end
+        return ColorSequence.new(points)
+    end
+
+    local function proStrokeSequence(baseColor, boltColor)
+        local steps = 16
+        local halfWidth = 0.35
+        local points = table.create(steps + 1)
+        for index = 0, steps do
+            local alpha = index / steps
+            local width = math.clamp(1 - math.abs(alpha - 0.5) / halfWidth, 0, 1)
+            local smooth = width * width * (3 - 2 * width)
+            points[index + 1] = ColorSequenceKeypoint.new(alpha, baseColor:Lerp(boltColor, smooth))
+        end
+        return ColorSequence.new(points)
+    end
+
+    local function proFillSequence(color, color2)
+        return ColorSequence.new({
+            ColorSequenceKeypoint.new(0, color2 or PRO_WHITE),
+            ColorSequenceKeypoint.new(1, color),
+        })
+    end
+
+    -- 血量颜色：满血 = 类别色，空血 = 白色（竞品同款渐变逻辑）
+    local function proHealthColor(baseColor, ratio)
+        local mid = PRO_WHITE:Lerp(baseColor, 0.5)
+        if ratio < 0.5 then
+            return PRO_WHITE:Lerp(mid, ratio * 2)
+        end
+        return mid:Lerp(baseColor, (ratio - 0.5) * 2)
+    end
+
+    local function proMakeInfoLabel(parent, order, color, text)
+        local label = Instance.new('TextLabel')
+        label.BackgroundTransparency = 1
+        label.BorderSizePixel = 0
+        label.FontFace = proFont()
+        label.LayoutOrder = order
+        label.Size = UDim2.fromOffset(200, 12)
+        label.Text = text
+        label.TextColor3 = color
+        label.TextScaled = false
+        label.TextSize = 9
+        label.TextStrokeTransparency = 0
+        label.TextStrokeColor3 = Color3.new(0, 0, 0)
+        label.TextTruncate = Enum.TextTruncate.AtEnd
+        label.TextWrapped = false
+        label.TextXAlignment = Enum.TextXAlignment.Left
+        label.Parent = parent
+        return label
+    end
+
+    -- 监狱人生武器信息：读手持 Tool 的属性（Local_CurrentAmmo / MaxAmmo / Local_ReloadSession）
+    local function proGetWeapon(char)
+        local tool = char and char:FindFirstChildOfClass('Tool')
+        if not tool then
+            return nil, nil, nil, false
+        end
+        local ammo, maxAmmo, reloading = nil, nil, false
+        pcall(function()
+            ammo = tool:GetAttribute('Local_CurrentAmmo')
+            if ammo == nil then
+                ammo = tool:GetAttribute('CurrentAmmo')
+            end
+            maxAmmo = tool:GetAttribute('MaxAmmo')
+        end)
+        pcall(function()
+            local session = tonumber(tool:GetAttribute('Local_ReloadSession')) or 0
+            reloading = session > 0
+        end)
+        return tostring(tool.Name), ammo, maxAmmo, reloading
+    end
+
+    local function proApplyInfo(entity, weaponName, ammo, maxAmmo, reloading)
+        local nameLabel = entity.infoName
+        local ammoLabel = entity.infoAmmo
+        local reloadLabel = entity.infoReload
+
+        if weaponName == nil then
+            if entity.shownName ~= PRO_NO_WEAPON then
+                entity.shownName = PRO_NO_WEAPON
+                nameLabel.Text = PRO_NO_WEAPON
+                ammoLabel.Visible = false
+                entity.wantAmmo = false
+                reloadLabel.Visible = false
+                entity.wantReload = false
+                entity.shownAmmo = nil
+                entity.shownMax = nil
+                entity.shownReloading = false
+            end
+            return
+        end
+
+        if entity.shownName ~= weaponName then
+            entity.shownName = weaponName
+            nameLabel.Text = weaponName
+        end
+
+        if ammo == nil and maxAmmo == nil then
+            ammoLabel.Visible = false
+            entity.wantAmmo = false
+            entity.shownAmmo = nil
+            entity.shownMax = nil
+        elseif (not ammoLabel.Visible) or entity.shownAmmo ~= ammo or entity.shownMax ~= maxAmmo then
+            entity.shownAmmo = ammo
+            entity.shownMax = maxAmmo
+            ammoLabel.Text = (ammo ~= nil and tostring(ammo) or '?') .. '/' .. (maxAmmo ~= nil and tostring(maxAmmo) or '?')
+            ammoLabel.Visible = true
+            entity.wantAmmo = true
+        end
+
+        if reloading ~= entity.shownReloading then
+            entity.shownReloading = reloading
+            reloadLabel.Visible = reloading
+            entity.wantReload = reloading
+            entity.dotIndex = 0
+        end
+    end
+
+    local function proUntrack(player)
+        local entity = proEntities[player]
+        if entity then
+            proEntities[player] = nil
+            for _, conn in pairs(entity.connections) do
+                pcall(function() conn:Disconnect() end)
+            end
+            pcall(function() entity.box:Destroy() end)
+        end
+    end
+
+    local function proApplyColors(entity, ec, boxColor2, nameColor2, healthColor2, fillColor2)
+        entity.spinGradient.Color = proStrokeSequence(ec, boxColor2)
+        entity.nameGradient.Color = proWaveSequence(PRO_WHITE, nameColor2, 2)
+        entity.fillGradient.Color = proFillSequence(ec, fillColor2)
+        entity.barGradient.Color = proWaveSequence(PRO_DIM, healthColor2, 1)
+        entity.nameLabel.TextColor3 = ec
+        entity.infoAmmo.TextColor3 = ec
+
+        if entity.lastMax and entity.lastMax > 0 then
+            local ratio = math.clamp((entity.lastHealth or 0) / entity.lastMax, 0, 1)
+            local hc = proHealthColor(ec, ratio)
+            entity.healthFill.BackgroundColor3 = hc
+            entity.healthLabel.TextColor3 = hc
+        end
+
+        entity.lastColor = ec
+        entity.lastBoxColor2 = boxColor2
+        entity.lastNameColor2 = nameColor2
+        entity.lastHealthColor2 = healthColor2
+        entity.lastFillColor2 = fillColor2
+    end
+
+    proSetAllHidden = function()
+        for _, entity in pairs(proEntities) do
+            entity.drawing = false
+            entity.box.Visible = false
+        end
+    end
+
+    proTrack = function(player)
+        if player == LP or proEntities[player] then return end
+
+        local box = Instance.new('Frame')
+        box.Name = player.Name
+        box.BackgroundColor3 = PRO_WHITE
+        box.BackgroundTransparency = 1
+        box.BorderSizePixel = 0
+        box.Visible = false
+        box.Parent = proGui
+
+        local fillGradient = Instance.new('UIGradient')
+        fillGradient.Rotation = PRO_FILL_ROTATION
+        fillGradient.Parent = box
+
+        local boxStroke = Instance.new('UIStroke')
+        boxStroke.Color = PRO_WHITE
+        boxStroke.Thickness = 1
+        boxStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        boxStroke.Parent = box
+
+        local spinGradient = Instance.new('UIGradient')
+        spinGradient.Parent = boxStroke
+
+        -- 黑色双层边框（竞品同款）
+        local function makeBorder(offsetX, offsetY, sizeX, sizeY)
+            local frame = Instance.new('Frame')
+            frame.BackgroundTransparency = 1
+            frame.BorderSizePixel = 0
+            frame.Position = UDim2.fromOffset(offsetX, offsetY)
+            frame.Size = UDim2.new(1, sizeX, 1, sizeY)
+            local stroke = Instance.new('UIStroke')
+            stroke.Color = Color3.new(0, 0, 0)
+            stroke.Thickness = 1
+            stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+            stroke.Parent = frame
+            frame.Parent = box
+            return stroke
+        end
+
+        local borderOuter = makeBorder(-1, -1, 2, 2)
+        local borderInner = makeBorder(1, 1, -2, -2)
+
+        local nameLabel = Instance.new('TextLabel')
+        nameLabel.AnchorPoint = Vector2.new(0.5, 1)
+        nameLabel.BackgroundTransparency = 1
+        nameLabel.BorderSizePixel = 0
+        nameLabel.FontFace = proFont()
+        nameLabel.Position = UDim2.new(0.5, 0, 0, -4)
+        nameLabel.Size = UDim2.fromOffset(200, 12)
+        nameLabel.Text = tostring(player.DisplayName ~= '' and player.DisplayName or player.Name)
+        nameLabel.TextColor3 = PRO_WHITE
+        nameLabel.TextScaled = false
+        nameLabel.TextSize = 9
+        nameLabel.TextStrokeTransparency = 0
+        nameLabel.TextStrokeColor3 = Color3.new(0, 0, 0)
+        nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
+        nameLabel.TextWrapped = false
+        nameLabel.Parent = box
+
+        local nameGradient = Instance.new('UIGradient')
+        nameGradient.Parent = nameLabel
+
+        local barOuter = Instance.new('Frame')
+        barOuter.AnchorPoint = Vector2.new(1, 0)
+        barOuter.BackgroundColor3 = Color3.new(0, 0, 0)
+        barOuter.BorderSizePixel = 0
+        barOuter.Position = UDim2.new(0, -PRO_BAR_GAP, 0, -2)
+        barOuter.Size = UDim2.new(0, PRO_BAR_WIDTH + 2, 1, 4)
+        barOuter.Parent = box
+
+        local barInner = Instance.new('Frame')
+        barInner.BackgroundColor3 = Color3.fromRGB(22, 28, 54)
+        barInner.BorderSizePixel = 0
+        barInner.Position = UDim2.fromOffset(1, 1)
+        barInner.Size = UDim2.new(1, -2, 1, -2)
+        barInner.Parent = barOuter
+
+        local healthFill = Instance.new('Frame')
+        healthFill.AnchorPoint = Vector2.new(0, 1)
+        healthFill.BackgroundColor3 = PRO_WHITE
+        healthFill.BorderSizePixel = 0
+        healthFill.Position = UDim2.fromScale(0, 1)
+        healthFill.Size = UDim2.fromScale(1, 1)
+        healthFill.Parent = barInner
+
+        local barGradient = Instance.new('UIGradient')
+        barGradient.Rotation = 90
+        barGradient.Parent = healthFill
+
+        local healthLabel = Instance.new('TextLabel')
+        healthLabel.AnchorPoint = Vector2.new(1, 0.1)
+        healthLabel.BackgroundTransparency = 1
+        healthLabel.BorderSizePixel = 0
+        healthLabel.FontFace = proFont()
+        healthLabel.Position = UDim2.new(0, -3, 1, 0)
+        healthLabel.Size = UDim2.fromOffset(64, 12)
+        healthLabel.Text = ''
+        healthLabel.TextColor3 = PRO_WHITE
+        healthLabel.TextScaled = false
+        healthLabel.TextSize = 9
+        healthLabel.TextStrokeTransparency = 0
+        healthLabel.TextStrokeColor3 = Color3.new(0, 0, 0)
+        healthLabel.TextTruncate = Enum.TextTruncate.AtEnd
+        healthLabel.TextWrapped = false
+        healthLabel.TextXAlignment = Enum.TextXAlignment.Right
+        healthLabel.Parent = barInner
+
+        local infoFrame = Instance.new('Frame')
+        infoFrame.BackgroundTransparency = 1
+        infoFrame.BorderSizePixel = 0
+        infoFrame.Position = UDim2.new(1, PRO_INFO_GAP, 0, 0)
+        infoFrame.Size = UDim2.fromOffset(200, 29)
+
+        local listLayout = Instance.new('UIListLayout')
+        listLayout.Padding = UDim.new(0, 1)
+        listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+        listLayout.Parent = infoFrame
+
+        local infoName = proMakeInfoLabel(infoFrame, 1, PRO_WHITE, PRO_NO_WEAPON)
+        local infoAmmo = proMakeInfoLabel(infoFrame, 2, PRO_WHITE, '')
+        infoAmmo.Visible = false
+        local infoReload = proMakeInfoLabel(infoFrame, 3, Color3.fromRGB(150, 150, 150), PRO_RELOAD_FRAMES[1])
+        infoReload.Visible = false
+
+        infoFrame.Parent = box
+
+        local entity = {
+            player = player,
+            box = box,
+            boxStroke = boxStroke,
+            spinGradient = spinGradient,
+            fillGradient = fillGradient,
+            borderOuter = borderOuter,
+            borderInner = borderInner,
+            nameLabel = nameLabel,
+            nameGradient = nameGradient,
+            barOuter = barOuter,
+            barInner = barInner,
+            healthFill = healthFill,
+            barGradient = barGradient,
+            healthLabel = healthLabel,
+            infoFrame = infoFrame,
+            infoName = infoName,
+            infoAmmo = infoAmmo,
+            infoReload = infoReload,
+            fontName = tostring(Options.ESPFont and Options.ESPFont.Value or 'ProggyClean'),
+            character = nil,
+            cachedCharacter = nil,
+            lastChildCount = -1,
+            nextRescan = 0,
+            parts = {},
+            rootPart = nil,
+            humanoid = nil,
+            lastHealthChanged = true,
+            lastHealth = -1,
+            lastMax = -1,
+            nextPoll = 0,
+            drawing = false,
+            smoothX = 0,
+            smoothY = 0,
+            smoothW = 0,
+            smoothH = 0,
+            shownName = nil,
+            shownAmmo = nil,
+            shownMax = nil,
+            shownReloading = false,
+            wantAmmo = false,
+            wantReload = false,
+            dotIndex = 0,
+            textSize = 0,
+            barGap = PRO_BAR_GAP,
+            infoGap = PRO_INFO_GAP,
+            lastColor = nil,
+            lastBoxColor2 = nil,
+            lastNameColor2 = nil,
+            lastHealthColor2 = nil,
+            lastFillColor2 = nil,
+            lastNameText = nil,
+            connections = {},
+        }
+
+        proEntities[player] = entity
+
+        local function onCharacterAdded(character)
+            entity.character = nil
+            entity.cachedCharacter = nil
+            entity.lastChildCount = -1
+            entity.nextRescan = 0
+            table.clear(entity.parts)
+            entity.rootPart = nil
+            entity.humanoid = nil
+            entity.lastHealth = -1
+            entity.lastMax = -1
+            entity.drawing = false
+
+            local rootPart = character:WaitForChild('HumanoidRootPart', 10)
+            local humanoid = character:FindFirstChildOfClass('Humanoid') or character:WaitForChild('Humanoid', 10)
+
+            if rootPart and humanoid and character.Parent and proEntities[player] == entity then
+                entity.character = character
+                entity.humanoid = humanoid
+                entity.rootPart = rootPart
+                entity.lastHealthChanged = true
+
+                entity.connections[#entity.connections + 1] = humanoid:GetPropertyChangedSignal('Health'):Connect(function()
+                    entity.lastHealthChanged = true
+                end)
+                entity.connections[#entity.connections + 1] = humanoid:GetPropertyChangedSignal('MaxHealth'):Connect(function()
+                    entity.lastHealthChanged = true
+                end)
+            end
+        end
+
+        entity.connections[#entity.connections + 1] = player.CharacterAdded:Connect(onCharacterAdded)
+        entity.connections[#entity.connections + 1] = player.CharacterRemoving:Connect(function()
+            entity.character = nil
+            entity.humanoid = nil
+            entity.rootPart = nil
+            entity.drawing = false
+            entity.box.Visible = false
+        end)
+
+        if player.Character then
+            task.spawn(onCharacterAdded, player.Character)
+        end
+    end
+
+    proStep = function(clock)
+        local viewport = proCamera.ViewportSize
+        local enabled = proTog('ESP')
+        local onBox = proTog('ESPBox')
+        local onFill = proTog('ESPFill')
+        local onName = proTog('ESPName')
+        local onHealth = proTog('ESPHealthBar')
+        local onHP = proTog('ESPHPCounter')
+        local onShimmer = proTog('ESPShimmer')
+        local onWeapon = proTog('ESPWeapon')
+        local onWeaponName = proTog('ESPWeaponName')
+        local onWeaponAmmo = proTog('ESPWeaponAmmo')
+        local onWeaponReload = proTog('ESPWeaponReload')
+        local onWeaponAny = onWeapon and (onWeaponName or onWeaponAmmo or onWeaponReload)
+        local anythingOn = onBox or onFill or onName or onHealth or onShimmer or onWeaponAny
+        local boxAnimate = proTog('ESPBoxAnimate')
+        local nameAnimate = proTog('ESPNameAnimate')
+        local healthAnimate = proTog('ESPHealthAnimate')
+        local boxSpeed = proNum('ESPBoxSpeed', 0.5)
+        local nameSpeed = proNum('ESPNameSpeed', 0.5)
+        local healthSpeed = proNum('ESPHealthSpeed', 0.5)
+        local fillTransparency = math.clamp(proNum('ESPFillTransparency', 0.75), 0, 1)
+        local boxTransparency = math.clamp(proNum('ESPBoxTransparency', 0), 0, 1)
+        local shimmerTransparency = math.clamp(proNum('ESPShimmerTransparency', 0), 0, 1)
+        local nameTransparency = math.clamp(proNum('ESPNameTransparency', 0), 0, 1)
+        local healthTransparency = math.clamp(proNum('ESPHealthTransparency', 0), 0, 1)
+        local weaponTransparency = math.clamp(proNum('ESPWeaponTransparency', 0), 0, 1)
+        local textSize = math.floor(math.clamp(proNum('ESPTextSize', 13), 9, 22))
+        local rotation = boxAnimate and (clock * 240 * boxSpeed * 2) % 360 or 0
+        local nameOffset = nameAnimate and Vector2.new((clock * nameSpeed % 1) * 2 - 1, 0) or Vector2.zero
+        local barOffset = healthAnimate and Vector2.new(0, ((clock * healthSpeed * -1.2) % 1) * 2 - 1) or Vector2.zero
+        local dotIndex = math.floor(clock * PRO_DOTS_SPEED) % #PRO_RELOAD_FRAMES + 1
+        local fontName = tostring(Options.ESPFont and Options.ESPFont.Value or 'ProggyClean')
+
+        for _, entity in pairs(proEntities) do
+            local box = entity.box
+            local cat = getPlayerCategory(entity.player)
+            local visible = enabled and categoryVisible(cat)
+
+            if not visible or not anythingOn then
+                entity.drawing = false
+                box.Visible = false
+                continue
+            end
+
+            local character = entity.character
+            if character and character.Parent then
+                local rootPart = entity.rootPart or character:FindFirstChild('HumanoidRootPart')
+                local visibleToCamera = false
+
+                if rootPart then
+                    local offset = rootPart.Position - proCamera.CFrame.Position
+                    local distanceSq = offset.X * offset.X + offset.Y * offset.Y + offset.Z * offset.Z
+
+                    if distanceSq <= PRO_CULL_DISTANCE_SQ then
+                        visibleToCamera = offset:Dot(proCamera.CFrame.LookVector) > -rootPart.Size.Magnitude
+                    end
+                end
+
+                if not visibleToCamera then
+                    entity.drawing = false
+                    box.Visible = false
+                    continue
+                end
+
+                if clock >= entity.nextRescan then
+                    entity.nextRescan = clock + 0.25
+
+                    local children = character:GetChildren()
+
+                    if entity.cachedCharacter ~= character or #children ~= entity.lastChildCount then
+                        entity.cachedCharacter = character
+                        entity.lastChildCount = #children
+
+                        table.clear(entity.parts)
+
+                        for _, child in ipairs(children) do
+                            if child:IsA('BasePart') and PRO_LIMB_NAMES[child.Name] then
+                                table.insert(entity.parts, child)
+                            end
+                        end
+
+                        if #entity.parts == 0 then
+                            for _, child in ipairs(children) do
+                                if child:IsA('BasePart') and child.Name ~= 'HumanoidRootPart' then
+                                    table.insert(entity.parts, child)
+                                end
+                            end
+                        end
+                    end
+                end
+
+                local padding = 2
+                local clampMargin = 50
+                local rejectOffset = viewport * 0.5
+                local clampMinX = -clampMargin
+                local clampMaxX = viewport.X + clampMargin
+                local clampMinY = -clampMargin
+                local clampMaxY = viewport.Y + clampMargin
+                local rejectMinX = -rejectOffset.X
+                local rejectMaxX = viewport.X + rejectOffset.X
+                local rejectMinY = -rejectOffset.Y
+                local rejectMaxY = viewport.Y + rejectOffset.Y
+                local minX, minY = math.huge, math.huge
+                local maxX, maxY = -math.huge, -math.huge
+                local valid = false
+
+                for partIndex = 1, #entity.parts do
+                    local part = entity.parts[partIndex]
+                    local halfSize = part.Size * 0.5
+
+                    if halfSize.X ~= 0 or halfSize.Y ~= 0 or halfSize.Z ~= 0 then
+                        local partCFrame = part.CFrame
+
+                        for cornerIndex = 1, 8 do
+                            local screenPoint = proCamera:WorldToViewportPoint(partCFrame:PointToWorldSpace(PRO_CORNERS[cornerIndex] * halfSize))
+
+                            if screenPoint.Z > 0 then
+                                local pointX = screenPoint.X
+                                local pointY = screenPoint.Y
+
+                                if pointX >= rejectMinX and pointX <= rejectMaxX and pointY >= rejectMinY and pointY <= rejectMaxY then
+                                    if pointX < clampMinX then pointX = clampMinX end
+                                    if pointX > clampMaxX then pointX = clampMaxX end
+                                    if pointY < clampMinY then pointY = clampMinY end
+                                    if pointY > clampMaxY then pointY = clampMaxY end
+
+                                    valid = true
+
+                                    if pointX - padding < minX then minX = pointX - padding end
+                                    if pointX + padding > maxX then maxX = pointX + padding end
+                                    if pointY - padding < minY then minY = pointY - padding end
+                                    if pointY + padding > maxY then maxY = pointY + padding end
+                                end
+                            end
+                        end
+                    end
+                end
+
+                if valid then
+                    local viewMargin = 100
+                    local minSize = 2
+
+                    minX = math.max(-viewMargin, math.min(minX, viewport.X + viewMargin))
+                    maxX = math.max(minX + minSize, math.min(maxX, viewport.X + viewMargin))
+                    minY = math.max(-viewMargin, math.min(minY, viewport.Y + viewMargin))
+                    maxY = math.max(minY + minSize, math.min(maxY, viewport.Y + viewMargin))
+
+                    local targetX = math.floor(minX)
+                    local targetY = math.floor(minY)
+                    local targetW = math.floor(maxX) - targetX
+                    local targetH = math.floor(maxY) - targetY
+                    local smoothingAlpha = 0.75
+
+                    if entity.drawing then
+                        entity.smoothX = entity.smoothX + (targetX - entity.smoothX) * smoothingAlpha
+                        entity.smoothY = entity.smoothY + (targetY - entity.smoothY) * smoothingAlpha
+                        entity.smoothW = entity.smoothW + (targetW - entity.smoothW) * smoothingAlpha
+                        entity.smoothH = entity.smoothH + (targetH - entity.smoothH) * smoothingAlpha
+                    else
+                        entity.smoothX = targetX
+                        entity.smoothY = targetY
+                        entity.smoothW = targetW
+                        entity.smoothH = targetH
+                    end
+
+                    box.Position = UDim2.fromOffset(math.floor(entity.smoothX + 0.5), math.floor(entity.smoothY + 0.5))
+                    box.Size = UDim2.fromOffset(math.floor(entity.smoothW + 0.5), math.floor(entity.smoothH + 0.5))
+
+                    local barGap = math.clamp(math.floor(entity.smoothH * PRO_BAR_GAP_SCALE), PRO_BAR_GAP_MIN, PRO_BAR_GAP)
+
+                    if barGap ~= entity.barGap then
+                        entity.barGap = barGap
+                        entity.barOuter.Position = UDim2.new(0, -barGap, 0, -2)
+                        entity.healthLabel.Position = UDim2.new(0, -barGap, entity.healthLabel.Position.Y.Scale, 0)
+                    end
+
+                    local infoGap = math.clamp(math.floor(entity.smoothH * PRO_INFO_GAP_SCALE), PRO_INFO_GAP_MIN, PRO_INFO_GAP)
+
+                    if infoGap ~= entity.infoGap then
+                        entity.infoGap = infoGap
+                        entity.infoFrame.Position = UDim2.new(1, infoGap, 0, 0)
+                    end
+
+                    if entity.textSize ~= textSize then
+                        entity.textSize = textSize
+                        local labelHeight = textSize + 3
+
+                        entity.nameLabel.TextSize = textSize
+                        entity.nameLabel.Size = UDim2.fromOffset(200, labelHeight)
+                        entity.healthLabel.TextSize = textSize
+                        entity.healthLabel.Size = UDim2.fromOffset(64, labelHeight)
+                        entity.infoName.TextSize = textSize
+                        entity.infoName.Size = UDim2.fromOffset(200, labelHeight)
+                        entity.infoAmmo.TextSize = textSize
+                        entity.infoAmmo.Size = UDim2.fromOffset(80, labelHeight)
+                        entity.infoReload.TextSize = textSize
+                        entity.infoReload.Size = UDim2.fromOffset(80, labelHeight)
+                        entity.infoFrame.Size = UDim2.fromOffset(200, textSize * 3 + 2)
+                    end
+
+                    if entity.fontName ~= fontName then
+                        entity.fontName = fontName
+                        local face = proResolveFont(fontName)
+                        entity.nameLabel.FontFace = face
+                        entity.healthLabel.FontFace = face
+                        entity.infoName.FontFace = face
+                        entity.infoAmmo.FontFace = face
+                        entity.infoReload.FontFace = face
+                    end
+
+                    -- 类别颜色（含彩虹）与渐变第二色，变化时重建渐变序列
+                    local ec = espColorForCategory(cat)
+                    if cat and rainbowToggleForCategory(cat) then
+                        ec = Color3.fromHSV(rainbowHue, 1, 1)
+                    end
+                    local boxColor2 = proCol('ESPBoxColor2', PRO_WHITE)
+                    local nameColor2 = proCol('ESPNameColor2', PRO_WHITE)
+                    local healthColor2 = proCol('ESPHealthColor2', PRO_WHITE)
+                    local fillColor2 = proCol('ESPFillColor2', PRO_WHITE)
+
+                    if entity.lastColor ~= ec
+                        or entity.lastBoxColor2 ~= boxColor2
+                        or entity.lastNameColor2 ~= nameColor2
+                        or entity.lastHealthColor2 ~= healthColor2
+                        or entity.lastFillColor2 ~= fillColor2 then
+                        proApplyColors(entity, ec, boxColor2, nameColor2, healthColor2, fillColor2)
+                    end
+
+                    -- [hacker] 标记同步到 Pro 名牌
+                    local isCheater = detectedCheaters and detectedCheaters[entity.player] ~= nil
+                    local wantText = (isCheater and '[hacker] ' or '')
+                        .. tostring(entity.player.DisplayName ~= '' and entity.player.DisplayName or entity.player.Name)
+                    if entity.lastNameText ~= wantText then
+                        entity.lastNameText = wantText
+                        entity.nameLabel.Text = wantText
+                    end
+
+                    if onShimmer and boxAnimate then
+                        entity.spinGradient.Rotation = rotation
+                    end
+
+                    if onName and nameAnimate then
+                        entity.nameGradient.Offset = nameOffset
+                    end
+
+                    if onHealth and healthAnimate then
+                        entity.barGradient.Offset = barOffset
+                    end
+
+                    -- 血量（仅在变化时刷新）
+                    local humanoid = entity.humanoid
+
+                    if humanoid and humanoid.Parent and entity.lastHealthChanged then
+                        entity.lastHealthChanged = false
+                        local health = humanoid.Health
+                        local maxHealth = humanoid.MaxHealth
+
+                        if health ~= entity.lastHealth or maxHealth ~= entity.lastMax then
+                            entity.lastHealth = health
+                            entity.lastMax = maxHealth
+
+                            local ratio = maxHealth > 0 and math.clamp(health / maxHealth, 0, 1) or 0
+                            local hc = proHealthColor(ec, ratio)
+
+                            entity.healthFill.Size = UDim2.fromScale(1, ratio)
+                            entity.healthFill.BackgroundColor3 = hc
+                            entity.healthLabel.Position = UDim2.new(0, -entity.barGap, 1 - ratio, 0)
+                            entity.healthLabel.Text = tostring(math.ceil(health)) .. 'HP'
+                            entity.healthLabel.TextColor3 = hc
+                        end
+                    end
+
+                    -- 武器信息（0.1s 轮询）
+                    if onWeaponAny and clock >= entity.nextPoll then
+                        entity.nextPoll = clock + PRO_POLL_INTERVAL
+                        local wName, ammo, maxAmmo, reloading = proGetWeapon(character)
+                        proApplyInfo(entity, wName, ammo, maxAmmo, reloading)
+                    end
+
+                    if entity.shownReloading and entity.dotIndex ~= dotIndex then
+                        entity.dotIndex = dotIndex
+                        entity.infoReload.Text = PRO_RELOAD_FRAMES[dotIndex]
+                    end
+
+                    -- 可见性与透明度
+                    box.BackgroundTransparency = onFill and fillTransparency or 1
+                    entity.spinGradient.Enabled = onShimmer
+                    if not onShimmer then
+                        entity.boxStroke.Color = ec
+                    end
+                    entity.boxStroke.Enabled = onBox
+                    entity.boxStroke.Transparency = shimmerTransparency
+                    entity.borderOuter.Enabled = onBox
+                    entity.borderInner.Enabled = onBox
+                    entity.borderOuter.Transparency = boxTransparency
+                    entity.borderInner.Transparency = boxTransparency
+                    entity.nameLabel.Visible = onName
+                    entity.nameLabel.TextTransparency = nameTransparency
+                    entity.barOuter.Visible = onHealth
+                    entity.healthFill.BackgroundTransparency = healthTransparency
+                    entity.healthLabel.Visible = onHealth and onHP
+                    entity.healthLabel.TextTransparency = healthTransparency
+
+                    entity.infoFrame.Visible = onWeaponAny
+                    entity.infoName.Visible = onWeaponAny and onWeaponName
+                    entity.infoName.TextTransparency = weaponTransparency
+                    entity.infoAmmo.Visible = onWeaponAny and onWeaponAmmo and entity.wantAmmo
+                    entity.infoAmmo.TextTransparency = weaponTransparency
+                    entity.infoReload.Visible = onWeaponAny and onWeaponReload and entity.wantReload
+                    entity.infoReload.TextTransparency = weaponTransparency
+
+                    entity.drawing = true
+                    box.Visible = true
+                else
+                    entity.drawing = false
+                    box.Visible = false
+                end
+            else
+                entity.drawing = false
+                box.Visible = false
+            end
+        end
+    end
+
+    Players.PlayerRemoving:Connect(function(player)
+        proUntrack(player)
+    end)
+
+    -- 引擎实例暴露（外部调试 / 联动用）
+    _G.WXProESP = {
+        hideAll = proSetAllHidden,
+        untrack = proUntrack,
+        entities = proEntities,
+    }
+end
+
+-- ---------- 主循环 ----------
+local proLastWarn = 0
+
+Players.PlayerRemoving:Connect(function(player)
+    removeESP(player)
+end)
 
 RunService.RenderStepped:Connect(function()
     if not Toggles.ESP.Value then
-        local players = {}
-        for player, _ in pairs(espObjects) do table.insert(players, player) end
-        for _, player in ipairs(players) do removeESP(player) end
-        for _, child in ESPFolder:GetChildren() do child:Destroy() end
+        local stale = {}
+        for player in pairs(espObjects) do
+            stale[#stale + 1] = player
+        end
+        for _, player in ipairs(stale) do
+            removeESP(player)
+        end
+        for _, child in ipairs(ESPFolder:GetChildren()) do
+            child:Destroy()
+        end
+        pcall(proSetAllHidden)
         return
     end
-    for _, player in Players:GetPlayers() do
+
+    local clock = os.clock()
+
+    for _, player in ipairs(Players:GetPlayers()) do
         if player ~= LP then
-            if not espObjects[player] then createESP(player) end
-            if espObjects[player] then espObjects[player].update() end
+            proTrack(player)
+            if not espObjects[player] then
+                createLegacyExtras(player)
+            end
+            local legacy = espObjects[player]
+            if legacy then
+                legacy.update()
+            end
         end
     end
+
+    local ok, err = pcall(proStep, clock)
+    if not ok and clock - proLastWarn > 5 then
+        proLastWarn = clock
+        warn('[WX] Pro ESP 引擎异常：' .. tostring(err))
+    end
 end)
+
 
 
 
@@ -32935,6 +35184,11 @@ FreeGunGrab.StatusLabel = GunGrabGroup:AddLabel('状态：尚未扫描')
     local InvisibleRenderKey = "BoarsInvisibleRender"
     local InvisibleOriginalTransparency = {}
     local InvisibleOriginalCanCollide = {}
+    -- 位置污染防护状态：
+    --   InvisibleShifted  = 当前 rootPart 是否处于「假位置」（下移翻转）状态
+    --   InvisibleLastFake = 上一帧设置的假位置，用于识别「RenderStep 没能恢复」的异常帧
+    local InvisibleShifted = false
+    local InvisibleLastFake = nil
 
     local function loadInvisibleAnimation(character)
         local humanoid = character:FindFirstChildOfClass("Humanoid")
@@ -32968,6 +35222,14 @@ FreeGunGrab.StatusLabel = GunGrabGroup:AddLabel('状态：尚未扫描')
             InvisibleAnimationTrack = nil
         end
         local character = LP.Character
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+        -- 恢复隐身期间禁用的失衡状态
+        if humanoid then
+            pcall(function()
+                humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+                humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
+            end)
+        end
         local rootPart = character and character:FindFirstChild("HumanoidRootPart")
         if rootPart and InvisibleRealCFrame then
             rootPart.CFrame = InvisibleRealCFrame
@@ -32977,6 +35239,8 @@ FreeGunGrab.StatusLabel = GunGrabGroup:AddLabel('状态：尚未扫描')
             end)
         end
         InvisibleRealCFrame = nil
+        InvisibleShifted = false
+        InvisibleLastFake = nil
 
         if character then
             for _, part in ipairs(character:GetDescendants()) do
@@ -33005,7 +35269,15 @@ FreeGunGrab.StatusLabel = GunGrabGroup:AddLabel('状态：尚未扫描')
         if not humanoid or not rootPart then return end
 
         InvisibleAnimationTrack = loadInvisibleAnimation(character)
+        -- 倒立假姿势可能触发 Humanoid 失衡（FallingDown / Ragdoll），
+        -- 失衡状态下物理会持续把角色往地面拖拽 → 关闭后恢复
+        pcall(function()
+            humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+            humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+        end)
         InvisibleRealCFrame = nil
+        InvisibleShifted = false
+        InvisibleLastFake = nil
 
         table.clear(InvisibleOriginalTransparency)
         table.clear(InvisibleOriginalCanCollide)
@@ -33025,7 +35297,14 @@ FreeGunGrab.StatusLabel = GunGrabGroup:AddLabel('状态：尚未扫描')
 
         RunService:BindToRenderStep(InvisibleRenderKey, Enum.RenderPriority.Camera.Value - 1, function()
             if Toggles.Invisible and Toggles.Invisible.Value and InvisibleRealCFrame and rootPart.Parent then
+                -- 坐进座位/载具时 rootPart 被 SeatWeld 固定，强设 CFrame 会与焊点互相拉扯，
+                -- 直接跳过恢复，位置交给焊点管理（只影响本地视觉，不影响隐身机制本身）
+                local seatHum = rootPart.Parent and rootPart.Parent:FindFirstChildOfClass("Humanoid")
+                if seatHum and seatHum.SeatPart then
+                    return
+                end
                 rootPart.CFrame = InvisibleRealCFrame
+                InvisibleShifted = false
                 if InvisibleAnimationTrack then
                     InvisibleAnimationTrack:AdjustWeight(0.001)
                 end
@@ -33042,11 +35321,68 @@ FreeGunGrab.StatusLabel = GunGrabGroup:AddLabel('状态：尚未扫描')
 
         local isR15 = humanoid.RigType == Enum.HumanoidRigType.R15
         local dropOffset = humanoid.HipHeight + (rootPart.Size.Y / 2) - 1
-        InvisibleRealCFrame = rootPart.CFrame
-        rootPart.CFrame = (rootPart.CFrame - Vector3.new(0, dropOffset, 0)) * CFrame.Angles(math.rad(isR15 and 180 or 90), 0, 0)
+
+        -- 坐进座位/载具：CFrame 由 SeatWeld 控制，翻转/恢复都会与焊点互相拉扯。
+        -- 此时只跟随记录真实位置，不做翻转，等起身后再恢复完整隐身循环。
+        if humanoid.SeatPart then
+            InvisibleRealCFrame = rootPart.CFrame
+            InvisibleShifted = false
+            InvisibleLastFake = nil
+            return
+        end
+
+        -- ===== 位置污染防护（修复「时不时掉地底下」） =====
+        -- 正常循环：RenderStep 先把 rootPart 恢复到真实位置 → 物理模拟 → 本帧记录新位置。
+        -- 异常帧：RenderStep 没能恢复（卡顿/被物理或其它脚本拉住），rootPart 仍停留在
+        -- 上帧的「假位置」附近。此时绝不能把假位置当成真实位置记录——否则每一帧
+        -- 都会在污染位置上继续下移，像滚雪球一样越陷越深，最终钻进地底。
+        -- 识别方法：rootPart 的朝向仍与上帧假姿势一致（UpVector 点积 > 0.7，
+        -- 站立/行走时 UpVector 朝上，点积为负或接近 0）且距离假位置不远。
+        if InvisibleShifted and InvisibleLastFake and InvisibleRealCFrame then
+            local samePose = rootPart.CFrame.UpVector:Dot(InvisibleLastFake.Rotation.UpVector) > 0.7
+            local nearFake = (rootPart.CFrame.Position - InvisibleLastFake.Position).Magnitude < (dropOffset + 3)
+            if samePose and nearFake then
+                -- RenderStep 恢复失败：丢弃假位置，沿用上一帧的真实位置（本帧物理位移作废）
+                rootPart.CFrame = InvisibleRealCFrame
+            end
+        end
+
+        -- ===== 防下坠：真实位置按玩家意图管理 =====
+        -- 物理每帧都从直立恢复位置开始模拟，但 Motor6D 求解 / 地形推挤 / 服务端修正
+        -- 仍可能让 rootPart 每帧被拽下一点点（每帧清垂直速度后单帧位移极小、
+        -- 但持续累积——这就是「站着不动也缓慢下沉」的根源）。
+        -- 按意图区分处理，物理漂移无处累积：
+        --   · 传送 / 大位移（>5m）  → 原样跟随（传送门、虚空光环、重生等）
+        --   · 主动移动 / 被击退     → 水平位移全保留；垂直下降每帧最多 0.15m（下坡楼梯正常）
+        --   · 完全静止              → 位置整帧锁定，任何物理下坠一律无效
+        local newPos = rootPart.CFrame
+        if InvisibleRealCFrame then
+            local lastPos = InvisibleRealCFrame.Position
+            local curVel = rootPart.AssemblyLinearVelocity or rootPart.Velocity
+            local horizSpeed = Vector3.new(curVel.X, 0, curVel.Z).Magnitude
+            if (newPos.Position - lastPos).Magnitude > 5 then
+                -- 传送 / 大位移：直接跟随，不干预
+            elseif humanoid.MoveDirection.Magnitude > 0.01 or humanoid.Jump or horizSpeed > 2 then
+                -- 主动移动 / 被击退：水平位移全部保留，垂直方向钳制单帧下降量
+                if newPos.Position.Y < lastPos.Y - 0.15 then
+                    newPos = CFrame.new(newPos.Position.X, lastPos.Y - 0.15, newPos.Position.Z) * newPos.Rotation
+                end
+            else
+                -- 完全静止：锁定上一帧位置，物理漂移整帧无效
+                newPos = InvisibleRealCFrame
+            end
+        end
+        InvisibleRealCFrame = newPos
+        local fakeCF = (newPos - Vector3.new(0, dropOffset, 0)) * CFrame.Angles(math.rad(isR15 and 180 or 90), 0, 0)
+        rootPart.CFrame = fakeCF
+        InvisibleShifted = true
+        InvisibleLastFake = fakeCF
+
         local currentVelocity = rootPart.AssemblyLinearVelocity or rootPart.Velocity
         pcall(function()
             rootPart.AssemblyLinearVelocity = Vector3.new(currentVelocity.X, 0, currentVelocity.Z)
+            -- 角速度同样清零：倒立姿势下积累的旋转会让物理继续拽动角色
+            rootPart.AssemblyAngularVelocity = Vector3.zero
         end)
         if InvisibleAnimationTrack then
             InvisibleAnimationTrack:AdjustWeight(100)
@@ -34660,9 +36996,6 @@ end
 
     local function pickTarget()
         local activeTarget = nil
-        if rageTargetPart and rageTargetPart.Parent then
-            activeTarget = Players:GetPlayerFromCharacter(rageTargetPart.Parent)
-        end
         if not activeTarget and targetPartCache and targetPartCache.Parent then
             activeTarget = Players:GetPlayerFromCharacter(targetPartCache.Parent)
         end
@@ -40029,7 +42362,6 @@ Library:OnUnload(function()
     if ESPFolder then for _, child in ESPFolder:GetChildren() do child:Destroy() end end
     crosshairDot:Remove()
     crosshairRing:Remove()
-    if rageIndicatorText then rageIndicatorText:Remove() end
     if cleanupParticles then pcall(cleanupParticles) end
     if cleanupHitmarkers then pcall(cleanupHitmarkers) end
     if targetEspGui then pcall(function() targetEspGui:Destroy() end) end
@@ -40109,13 +42441,6 @@ do
 		Ensure()
 	end
 
-	CreateShortcut({
-		Label = 'Rage',
-		Index = 1,
-		Toggle = Toggles.RageBot,
-		Show = Toggles.RageBotMobile,
-		Lock = Toggles.RageBotMobileLock,
-	})
 
 	CreateShortcut({
 		Label = 'Fly',
@@ -40203,10 +42528,6 @@ end
             return false
         end
 
-        if Toggles.RageTeamCheck and Toggles.RageTeamCheck.Value
-            and WXTeam and WXTeam.IsTeammate(player, true) then
-            return false
-        end
 
         return true
     end
