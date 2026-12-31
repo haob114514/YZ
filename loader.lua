@@ -10,6 +10,7 @@ local ScriptMap = {
         ["84448037861644"]    = base_url .. path_url .. "urban.lua",
         ["155615604"]         = base_url .. path_url .. "Prisonlife.lua",
         ["114234929420007"]   = base_url .. path_url .. "bloxstrike.lua", -- 【新增】Bloxstrike
+        ["71600459831333"]    = base_url .. path_url .. "Street%20Life%20Remastered%20Edition.lua", -- 【新增】街头生活重制版
     },
     JobId = {},
 }
