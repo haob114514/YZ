@@ -4192,6 +4192,8 @@ local ay, az, aA, aB, aC, aD = require(L.MovementV2.Simulation.Config), require(
     minDmgOverrideValue = 5,
     noSpread = false,
     noRecoil = false,
+    fastFire = false,
+    fastFireIntervalMs = 60,
     rage = false,
     rageAutoFire = true,
     rageAutowall = true,
@@ -4220,7 +4222,10 @@ local ay, az, aA, aB, aC, aD = require(L.MovementV2.Simulation.Config), require(
     maxTaps = 3,
     revolverAlt = true,
     doubleTap = false,
-    rageRemote = true,
+    -- 修复 ragebot 打不中：默认改走「原生开火」（模拟真实点击，走游戏完整开火链路，
+    -- Seq/ViewTick/起点/散布全由游戏维护，Send hook 已把 AimDirection 锁向 rage 目标）。
+    -- 原来的远程自造 payload 路径（xU）作为兼容模式保留，可在菜单里开关。
+    rageRemote = false,
     killAll = false,
     killAllDelay = 0.1,
     loopKill = false,
@@ -6834,6 +6839,128 @@ do
     end)
 end
 
+-- ============================================================================
+--  散布预补偿（移植自 LX）
+--  服务端按 deterministicDirection(AimDirection, spread, ...) 给每发子弹加确定性随机角，
+--  客户端 MovementV2.ShotBallistics.BuildShotRays 跑的是同一套算法。
+--  只把 AimDirection 直接设成目标方向会被服务端的随机角带走；要让服务端打出的
+--  第一发正好命中目标 D，需要反推出应发送的 AimDirection U：
+--  先用本次开火的散布输出反推散布旋转 Q = Angles(0,0,v3)*Angles(v4,0,0)，
+--  再算 U = lookAlong(D)*Q⁻¹ 的 LookVector，最后用服务端同款公式迭代修正滚转（误差 < 0.02°）。
+-- ============================================================================
+local spreadSample = {
+    t = 0,
+    skip = false,
+}
+
+local function precompAimDirection(lookVec, origDir, targetDir)
+    if typeof(lookVec) ~= 'Vector3' or typeof(origDir) ~= 'Vector3' or typeof(targetDir) ~= 'Vector3' then
+        return nil
+    end
+    if origDir.Magnitude < 1e-6 or targetDir.Magnitude < 1e-6 then
+        return nil
+    end
+
+    local aimD = targetDir.Unit
+    local aimU0 = lookVec.Unit
+    local choice0 = math.abs(aimU0.Y) > 0.9999 and Vector3.new(1, 0, 0) or Vector3.new(0, 1, 0)
+    local f0 = CFrame.lookAlong(Vector3.zero, aimU0, choice0)
+    local ld = f0:VectorToObjectSpace(origDir)
+    local v4 = math.acos(math.clamp(-ld.Z, -1, 1))
+    local v3 = math.atan2(-ld.X, ld.Y)
+    local aimU
+
+    if v4 < 1e-6 then
+        aimU = aimD
+    else
+        local q = CFrame.Angles(0, 0, v3) * CFrame.Angles(v4, 0, 0)
+        local choiceD = math.abs(aimD.Y) > 0.9999 and Vector3.new(1, 0, 0) or Vector3.new(0, 1, 0)
+        local fd = CFrame.lookAlong(Vector3.zero, aimD, choiceD)
+
+        aimU = (fd * q:Inverse()).LookVector
+    end
+
+    for _ = 1, 8 do
+        local choiceU = math.abs(aimU.Y) > 0.9999 and Vector3.new(1, 0, 0) or Vector3.new(0, 1, 0)
+        local f = (CFrame.lookAlong(Vector3.zero, aimU, choiceU) * CFrame.Angles(0, 0, v3) * CFrame.Angles(v4, 0, 0)).LookVector
+        local dot = math.clamp(f:Dot(aimD), -1, 1)
+
+        if dot > 0.99999999 then
+            break
+        end
+
+        local axis = f:Cross(aimD)
+        local m = axis.Magnitude
+
+        if m < 1e-9 then
+            break
+        end
+
+        local r = CFrame.fromAxisAngle(axis.Unit, math.atan2(m, dot))
+
+        aimU = (r * aimU).Unit
+    end
+
+    return aimU
+end
+
+-- ------------------------------------------------------------------ 散布采样：hook MovementV2.ShotBallistics.BuildShotRays
+-- 只记录每次本地开火的第一发原始散布输出（不改本地弹道），供 Send hook 做 AimDirection 预补偿。
+-- 本地开火流程（Weapon:shoot → BuildShotRays → 构造 payload → ShootWeapon.Send）是同帧同步的，
+-- 所以 Send hook 收到 payload 时本次样本必然新鲜（0.2s 兜底）。
+do
+    local mv = L:FindFirstChild'MovementV2'
+    local sbModule = mv and mv:FindFirstChild'ShotBallistics'
+    local okSB, sb = pcall(require, sbModule)
+
+    if okSB and (type(sb) == 'table' and (type(sb.BuildShotRays) == 'function' and hookfunction)) then
+        local origRays
+
+        origRays = Q(sb.BuildShotRays, function(bw, bx, by, bz, bA, bB, ...)
+            local rays = origRays(bw, bx, by, bz, bA, bB, ...)
+
+            pcall(function()
+                if spreadSample.skip then
+                    return
+                end
+
+                if type(rays) == 'table' and typeof(bB) == 'Vector3' then
+                    local r1 = rays[1]
+
+                    if type(r1) == 'table' and typeof(r1.Direction) == 'Vector3' then
+                        spreadSample.look = bB
+                        spreadSample.dir = r1.Direction
+                        spreadSample.t = os.clock()
+                    end
+                end
+            end)
+
+            return rays
+        end)
+    end
+end
+
+-- 计算应发送的 AimDirection：本次开火有新鲜散布样本时做预补偿，否则直接指向目标
+local function resolveAimDirection(fromPos, targetPos)
+    local delta = targetPos - fromPos
+
+    if delta.Magnitude < 0.5 then
+        return nil
+    end
+
+    local direct = delta.Unit
+
+    if os.clock() - spreadSample.t < 0.2 then
+        local okPrecomp, precomp = pcall(precompAimDirection, spreadSample.look, spreadSample.dir, direct)
+
+        if okPrecomp and typeof(precomp) == 'Vector3' then
+            return precomp
+        end
+    end
+
+    return direct
+end
+
 local function zU(bd)
     local be = aC.predictMs or 0
 
@@ -6900,7 +7027,52 @@ local function xU(bd, be, bf, bg)
         bj[#bj + 1] = bq
     end
 
-    bd.ShotSeq = (bd.ShotSeq or 0) + 1
+    -- Seq 对齐真实开火计数器：远程 payload 的 Seq 是自造计数器，与服务端已见的
+    -- Seq 脱节时，服务端可能拒收或按不同种子计算散布，导致子弹打不到锁定部位。
+    bd.ShotSeq = math.max((bd.ShotSeq or 0), a7.lastRealSeq or 0) + 1
+
+    -- 修复 ragebot 打不中：服务端按 payload.AimDirection 重算弹道（参考 LX），
+    -- 原实现构造的 payload 缺 AimDirection 字段，服务端拿不到瞄准方向，子弹永远打不到锁定的部位。
+    -- 这里从相机位置指向目标预测位置反推视线方向，并尝试调用服务端同款散布算法做预补偿；
+    -- 任何一步失败都回退到直接指向目标。
+    local aimEye = U().Position
+    local aimDelta = zU(be) - aimEye
+    local directAim = aimDelta.Magnitude > 0.5 and aimDelta.Unit or nil
+    local payloadAim = directAim
+
+    if payloadAim then
+        pcall(function()
+            local mv = L:FindFirstChild'MovementV2'
+            local sbModule = mv and mv:FindFirstChild'ShotBallistics'
+
+            if not sbModule then
+                return
+            end
+
+            local okSB, sb = pcall(require, sbModule)
+
+            if not (okSB and type(sb) == 'table' and type(sb.BuildShotRays) == 'function') then
+                return
+            end
+
+            -- 标记跳过采样：这次是主动调用，避免污染本地真实开火的散布样本
+            spreadSample.skip = true
+
+            local okRays, rays = pcall(sb.BuildShotRays, sb, _, bh, bd.ShotSeq, workspace:GetServerTimeNow(), payloadAim)
+
+            spreadSample.skip = false
+
+            local r1 = okRays and type(rays) == 'table' and rays[1]
+
+            if type(r1) == 'table' and typeof(r1.Direction) == 'Vector3' then
+                local pc = precompAimDirection(payloadAim, r1.Direction, directAim)
+
+                if typeof(pc) == 'Vector3' then
+                    payloadAim = pc
+                end
+            end
+        end)
+    end
 
     local bp = {
         IsSniperScoped = bd.IsSniperScoped,
@@ -6911,6 +7083,11 @@ local function xU(bd, be, bf, bg)
         ViewTick = bi and a7.viewTick() or nil,
         __zamlblox = bj,
     }
+
+    if payloadAim then
+        bp.AimDirection = payloadAim
+    end
+
     local bq = pcall(a2.Inventory.ShootWeapon.Send, bp)
 
     if bq then
@@ -7461,8 +7638,13 @@ do
     local bs, bt = 0, setmetatable({}, {
         __mode = 'k',
     })
+    -- killAll 原生开火状态：每帧只点一次，bg 保持指向目标供 Send hook 锁定
+    local nativeKillHead, nativeKillFired = nil, false
 
     local function w(bu)
+        if aC.fastFire then
+            return math.max(0.01, (aC.fastFireIntervalMs or 60) / 1000)
+        end
         if aC.rapidFire and aC.rapidUnlimited then
             return 0
         end
@@ -7492,6 +7674,7 @@ do
 
     aa.connect(O.Heartbeat, function()
         bf, bg, bh = nil, nil, nil
+        nativeKillHead, nativeKillFired = nil, false
 
         if m() then
             return
@@ -7526,7 +7709,17 @@ do
                         if (bv.Rounds or 0) <= 0 then
                             break
                         end
-                        if xU(bv, bz.Head, true) then
+                        if aC.rageRemote then
+                            if xU(bv, bz.Head, true) then
+                                bt[by] = bw
+                            end
+                        elseif not nativeKillFired and (not bv.IsShooting and not bv.IsFireHeld) then
+                            -- 原生开火：模拟真实点击走游戏完整开火路径（Seq/散布/起点全由游戏维护），
+                            -- bg 指向目标后 Send hook 会把 AimDirection 锁向该头部
+                            bg = bz.Head
+                            nativeKillHead = bz.Head
+                            vU(false, bv)
+                            nativeKillFired = true
                             bt[by] = bw
                         end
                     end
@@ -7539,7 +7732,7 @@ do
 
         b(not bw and bx[1] or nil)
 
-        bg = bw or bx[1] and bx[1].part or nil
+        bg = bw or bx[1] and bx[1].part or nativeKillHead
         bh = not bw and (bx[1] and bx[1].pos) or nil
         bf = bh or bg and bg.Position
 
@@ -7563,7 +7756,10 @@ do
 
             return
         end
-        if aC.rageRemote or bw then
+        -- 修复 ragebot 打不中：远程自造 payload 的 Seq 与服务端脱节、且散布预补偿
+        -- 依赖的真实开火样本不存在，导致服务端重算弹道偏离目标。默认走原生开火
+        -- （ elseif 分支的 vU 模拟真实点击），兼容模式开关打开时才走远程 payload。
+        if aC.rageRemote then
             local by, bz = os.clock(), w(bv)
 
             if by - bs < bz then
@@ -7628,7 +7824,9 @@ do
             if aC.doubleTap and (bD >= 2 and bz > 0) then
                 bs = by + bz
             end
-        elseif not aC.rapidFire and (not bv.IsShooting and not bv.IsFireHeld) then
+        elseif (bw or not aC.rapidFire) and (not bv.IsShooting and not bv.IsFireHeld) then
+            -- 原生开火：模拟真实点击，走游戏完整开火路径（真实 Seq/散布/起点），
+            -- Send hook 已把 AimDirection 替换为指向 rage 目标的预补偿方向
             vU(false, bv)
         end
     end)
@@ -7637,7 +7835,7 @@ do
     local bi = 0
 
     aa.connect(O.Heartbeat, function()
-        if not aC.rapidFire or m() then
+        if not aC.rapidFire or aC.fastFire or m() then
             return
         end
 
@@ -7668,6 +7866,47 @@ do
         bi = os.clock()
 
         vU(bk, bj)
+    end)
+end
+-- ------------------------------------------------------------------ 射速增强（从 LX 移植）
+-- 与 LX 的 updateWeaponCheats 同一套闸门：开火期间每 fastFireIntervalMs 毫秒把
+-- NextShotDue 清零、IsShooting 放开，再直接调 Weapon:shoot() 提前打下一发。
+-- 武器实例用 YZ 自带的 p()（InventoryController 的 CurrentEquipped）取，无需额外 hook。
+do
+    local fastFireNext = 0
+
+    aa.connect(O.RenderStepped, function()
+        if not aC.fastFire or m() then
+            return
+        end
+
+        local bj = p()
+
+        if not bj or not bj.Properties or type(bj.shoot) ~= 'function' then
+            return
+        end
+        if bj.IsDestroyed or bj.IsEquipped == false then
+            return
+        end
+        if not (bj.IsShooting == true and bj.IsFireHeld == true and bj.IsReloading ~= true) then
+            return
+        end
+
+        local bi, bk = os.clock(), math.max(0.01, (aC.fastFireIntervalMs or 60) / 1000)
+
+        if bi < fastFireNext then
+            return
+        end
+        fastFireNext = bi + bk
+
+        if bj.ShootDelayThread then
+            pcall(task.cancel, bj.ShootDelayThread)
+            bj.ShootDelayThread = nil
+        end
+
+        bj.NextShotDue = 0
+        bj.IsShooting = false
+        pcall(bj.shoot, bj)
     end)
 end
 do
@@ -7706,7 +7945,10 @@ do
     local bi, bj = require(L.Components.Weapon.Classes.Bullet), nil
 
     bj = Q(bi.getTrueSpread, function(bk, ...)
-        if not aa.unloaded and (aC.noSpread or bg ~= nil) then
+        -- 修复 ragebot 打不中：bg~=nil（rage 锁定）时强制无散布会污染
+        -- BuildShotRays 的散布采样，导致 AimDirection 预补偿退化成直指目标、
+        -- 被服务端确定性散布带偏。这里只保留 noSpread 开关本身的强制无散布。
+        if not aa.unloaded and aC.noSpread then
             return 0
         end
 
@@ -7720,9 +7962,28 @@ do
         local bj
 
         bj = Q(bi.Send, function(bk, ...)
-            if aa.unloaded or type(bk) ~= 'table' or type(bk.Bullets) ~= 'table' then
+            if aa.unloaded or type(bk) ~= 'table' then
                 return bj(bk, ...)
             end
+
+            -- 修复静默自瞄无效：payload 缺 Bullets（协议差异）时原实现直接透传，
+            -- 静默自瞄完全不生效。这里兜底：仍替换 AimDirection 保证锁定方向生效。
+            if type(bk.Bullets) ~= 'table' then
+                pcall(function()
+                    local bl = bg or (aC.silentAim and aT() or nil)
+
+                    if typeof(bl) == 'Instance' and bl.Parent then
+                        local bm = resolveAimDirection(U().Position, zU(bl))
+
+                        if bm then
+                            bk.AimDirection = bm
+                        end
+                    end
+                end)
+
+                return bj(bk, ...)
+            end
+
             if bk.__zamlblox then
                 local bl = bk.__zamlblox
 
@@ -7750,6 +8011,11 @@ do
                         a7.setServerHits(bm)
                     end
                 end
+
+                -- 记录真实开火 payload 的 Seq，供 rage 远程模式把自造计数器对齐到服务端已见的序号
+                if type(bk.Seq) == 'number' then
+                    a7.lastRealSeq = bk.Seq
+                end
             end
 
             pcall(function()
@@ -7762,6 +8028,18 @@ do
                 end
 
                 local bq, br = U(), bp ~= nil or aH.active
+
+                -- 修复静默自瞄无效：服务端按 AimDirection（+确定性散布）重算弹道，
+                -- 只改 Bullets 的本地方向没用。锁到目标时把 AimDirection 替换成
+                -- 指向目标预测位置的方向（有本次开火的散布样本时做 LX 散布预补偿，
+                -- 让服务端算出的第一发正好命中目标）。
+                if bp and typeof(bp) == 'Instance' and bp.Parent then
+                    local aimDir = resolveAimDirection(bq.Position, zU(bp))
+
+                    if aimDir then
+                        bk.AimDirection = aimDir
+                    end
+                end
 
                 for bs, bt in ipairs(bk.Bullets)do
                     local bu
@@ -8538,19 +8816,19 @@ bi:Section{
 }
 
 bi:Button{
-    Title = '复制官方QQ群号：1125176583',
+    Title = '复制官方QQ群号：1132892683',
     Callback = function()
         local ok = pcall(function()
             local fn = setclipboard or toclipboard
             if not fn then
                 error('没有剪贴板函数')
             end
-            fn('1125176583')
+            fn('1132892683')
         end)
 
         ac:Notify{
             Title = '官方QQ群',
-            Content = ok and '群号 1125176583 已复制到剪贴板' or '复制失败，请手动复制：1125176583',
+            Content = ok and '群号 1132892683 已复制到剪贴板' or '复制失败，请手动复制：1132892683',
             Duration = 3,
         }
     end,
@@ -8706,18 +8984,60 @@ do
     })
 end
 
+do
+    local bj = bi:Toggle{
+        Title = '射速增强',
+        Desc = '缩短开火间隔（按本机节奏提前打下一发，从 LX 移植）',
+        Value = false,
+        Flag = 'fastFire',
+        Callback = function(bj)
+            aC.fastFire = bj
+        end,
+    }
+
+    ak.register('Fast Fire', bj, {
+        kind = 'toggle',
+        title = '射速增强',
+        isActive = function()
+            return aC.fastFire
+        end,
+        setState = function(bk)
+            aC.fastFire = bk
+
+            pcall(function()
+                bj:Set(bk)
+            end)
+        end,
+    })
+end
+bi:Slider{
+    Title = '射速间隔',
+    Desc = '每多少毫秒强行放开节奏闸门再打一发',
+    Value = {
+        Min = 20,
+        Max = 200,
+        Default = 60,
+    },
+    Step = 10,
+    Suffix = ' ms',
+    Flag = 'fastFireIntervalMs',
+    Callback = function(bj)
+        aC.fastFireIntervalMs = bj
+    end,
+}
+
 local bj = ad:Tab{
     Title = 'rage',
     Icon = 'flame',
 }
 
 bj:Section{
-    Title = 'Ragebot',
+    Title = 'Ragebot（废了在修）',
 }
 
 do
     local bk = bj:Toggle{
-        Title = 'Ragebot',
+        Title = 'Ragebot（废了在修）',
         Value = false,
         Flag = 'rage',
         Callback = function(bk)
@@ -8798,6 +9118,14 @@ bj:Toggle{
     Flag = 'rageMulti',
     Callback = function(bk)
         aC.rageMulti = bk
+    end,
+}
+bj:Toggle{
+    Title = '远程开火（兼容模式）',
+    Value = false,
+    Flag = 'rageRemote',
+    Callback = function(bk)
+        aC.rageRemote = bk
     end,
 }
 bj:Slider{
@@ -11248,7 +11576,7 @@ do
 end
 
 bk:Section{
-    Title = '角色替换',
+    Title = '角色模型更换',
 }
 
 do
@@ -11264,6 +11592,8 @@ do
         assetId = '',
         custom = nil,
         customFor = nil,
+        hat = '无',
+        hatScale = 1.5,
     }, 'zaml/characters', {
         Torso = {
             'UpperTorso',
@@ -11309,6 +11639,12 @@ do
           ['女孩1'] = '135128682063660',
             ['我们之中'] = '6892455235',
              ['C00LKIDD（赞助者）'] = '79032201731225',
+    }
+
+    -- 头顶帽子：在替换模型的 Head 上加一顶帽子（填 Roblox 帽子资产 ID）
+    local HAT = {
+        ['圣诞帽'] = '15780789636',
+        ['高顶帽'] = '11870310728',
     }
     local function isIdSource(bs)
         return bs == 'Custom Model' or PRESET[bs] ~= nil
@@ -11367,6 +11703,246 @@ do
             N(br)
         end
     end
+
+    local hatElement, hatScaleElement
+    local hatCache, hatWarned = {}, {}
+
+    local function hatSourceId()
+        local choice = hatElement and hatElement.Value or bl.hat
+
+        if type(choice) == 'table' then
+            choice = choice[1]
+        end
+
+        return HAT[choice] or ''
+    end
+
+    local function hatScale()
+        local value = hatScaleElement and hatScaleElement.Value
+
+        if type(value) == 'table' then
+            value = value.Default
+        end
+
+        return math.clamp(tonumber(value or bl.hatScale) or 1.5, 0.5, 3)
+    end
+
+    local function loadHat(id)
+        id = tostring(id or ''):match'%d+'
+
+        if not id then
+            return nil
+        end
+        if hatCache[id] then
+            return hatCache[id]
+        end
+
+        local ok, objects = pcall(function()
+            return game:GetObjects('rbxassetid://' .. id)
+        end)
+        local source = ok and type(objects) == 'table' and objects[1]
+
+        if not source then
+            local loaded, result = pcall(function()
+                return game:GetService'InsertService':LoadAsset(tonumber(id))
+            end)
+
+            source = loaded and result
+        end
+
+        local handle
+
+        if source and source:IsA'BasePart' then
+            handle = source
+        elseif source and source:IsA'Accessory' then
+            handle = source:FindFirstChild'Handle'
+        end
+        if source and not handle then
+            local accessory = source:FindFirstChildWhichIsA('Accessory', true)
+
+            handle = accessory and accessory:FindFirstChild'Handle'
+        end
+        if source and not handle then
+            local named = source:FindFirstChild('Handle', true)
+
+            handle = named and named:IsA'BasePart' and named or nil
+        end
+        if source and not handle then
+            handle = source:FindFirstChildWhichIsA('BasePart', true)
+        end
+
+        local template = handle and handle:Clone()
+
+        if source then
+            pcall(function()
+                source:Destroy()
+            end)
+        end
+        if not template then
+            return nil
+        end
+
+        for hatIndex, descendant in ipairs(template:GetDescendants()) do
+            if descendant:IsA'JointInstance' or descendant:IsA'WeldConstraint'
+                or descendant:IsA'LuaSourceContainer' or descendant:IsA'Humanoid'
+                or descendant:IsA'Animator' or descendant:IsA'AnimationController' then
+                pcall(function()
+                    descendant:Destroy()
+                end)
+            end
+        end
+
+        template.Name = 'ZbHatHandle'
+        template.Anchored = false
+        template.CanCollide, template.CanQuery, template.CanTouch = false, false, false
+        template.Massless, template.CastShadow = true, false
+        template.Transparency, template.LocalTransparencyModifier = 0, 0
+
+        hatCache[id] = template
+
+        return template
+    end
+
+    local function hatHead(overlay)
+        local direct = overlay:FindFirstChild'Head'
+
+        if direct and direct:IsA'BasePart' then
+            return direct
+        end
+
+        local fuzzy, top, topY
+
+        for hatIndex, part in ipairs(overlay:GetDescendants()) do
+            if part:IsA'BasePart' then
+                local name = part.Name:lower()
+
+                if name == 'head' then
+                    return part
+                end
+                if not fuzzy and (name:find'head' or name:find'头') then
+                    fuzzy = part
+                end
+
+                local y = part.Position.Y + part.Size.Y * 0.5
+
+                if not topY or y > topY then
+                    top, topY = part, y
+                end
+            end
+        end
+
+        return fuzzy or top
+    end
+
+    local function hatOffset(head, handle)
+        local headAtt = head:FindFirstChild'HatAttachment' or head:FindFirstChild'HairAttachment'
+        local hatAtt = handle:FindFirstChild'HatAttachment' or handle:FindFirstChild'HairAttachment'
+
+        if headAtt and hatAtt then
+            return headAtt.CFrame * hatAtt.CFrame:Inverse()
+        end
+
+        local visual = handle.Size
+        local mesh = handle:FindFirstChildWhichIsA('SpecialMesh')
+
+        if mesh and not handle:IsA'MeshPart' then
+            visual = visual * mesh.Scale
+        end
+
+        local top = CFrame.new(0, head.Size.Y * 0.5, 0)
+
+        if hatAtt then
+            return top * hatAtt.CFrame:Inverse()
+        end
+
+        return top * CFrame.new(0, visual.Y * 0.5, 0)
+    end
+
+    local function applyHat(overlay)
+        local id = hatSourceId()
+
+        if id == '' then
+            return
+        end
+
+        local head = hatHead(overlay)
+
+        if not (head and head:IsA'BasePart') then
+            return
+        end
+
+        local template = loadHat(id)
+
+        if not template then
+            if not hatWarned[id] then
+                hatWarned[id] = true
+
+                pcall(function()
+                    ac:Notify{
+                        Title = '头顶帽子',
+                        Content = '无法加载帽子模型 ID ' .. id,
+                        Duration = 4,
+                    }
+                end)
+            end
+
+            return
+        end
+
+        local handle = template:Clone()
+        local width = math.max(head.Size.X, head.Size.Z)
+        local scale = (width / 2) * hatScale()
+
+        handle.Name = 'ZbHatHandle'
+
+        if math.abs(scale - 1) > 0.02 then
+            scale = math.clamp(scale, 0.25, 6)
+
+            local holder = Instance.new'Model'
+
+            holder.Name = 'ZbHatScale'
+            handle.Parent = holder
+            holder.PrimaryPart = handle
+
+            local scaled = pcall(function()
+                holder:ScaleTo(scale)
+            end)
+
+            handle.Parent = overlay
+
+            if not scaled then
+                handle.Size = handle.Size * scale
+
+                for hatIndex, child in ipairs(handle:GetDescendants()) do
+                    if child:IsA'SpecialMesh' and not handle:IsA'MeshPart' then
+                        child.Scale = child.Scale * scale
+                    end
+                end
+            end
+
+            pcall(function()
+                holder:Destroy()
+            end)
+        else
+            handle.Parent = overlay
+        end
+
+        handle.Anchored = false
+        handle.CanCollide, handle.CanQuery, handle.CanTouch = false, false, false
+        handle.Massless, handle.CastShadow = true, false
+
+        local offset = hatOffset(head, handle)
+
+        handle.CFrame = head.CFrame * offset
+
+        local weld = Instance.new'Weld'
+
+        weld.Name = 'ZbHatWeld'
+        weld.Part0, weld.Part1 = head, handle
+        weld.C0, weld.C1 = offset, CFrame.new()
+        weld.Parent = handle
+    end
+
     local function C(br)
         local bs = v()
 
@@ -11581,6 +12157,8 @@ do
             end
         end
 
+        pcall(applyHat, bt)
+
         bt.Parent = br
         bo[br] = {
             key = K(),
@@ -11781,7 +12359,7 @@ do
         else
             pcall(function()
                 ac:Notify{
-                    Title = '角色替换',
+                    Title = '角色模型更换',
                     Content = '无法加载 ' .. (key:sub(1, 3) == 'id:' and ('模型 ID ' .. key:sub(4)) or bs),
                     Duration = 4,
                 }
@@ -11919,7 +12497,7 @@ do
 
             pcall(function()
                 ac:Notify{
-                    Title = '角色替换',
+                    Title = '角色模型更换',
                     Content = bD,
                     Duration = 5,
                 }
@@ -12140,7 +12718,7 @@ do
         end
     end)
     bk:Toggle{
-        Title = '角色替换',
+        Title = '角色模型',
         Value = false,
         Flag = 'charChanger',
         Callback = function(bv)
@@ -12216,6 +12794,43 @@ do
 
     bl.file = (T())[1]
 
+    local hatBox = bk:Dropdown{
+        Title = '头顶帽子',
+        Desc = '开启角色模型更换后生效：圣诞帽 15780789636 / 高顶帽 11870310728',
+        Values = {
+            '无',
+            '圣诞帽',
+            '高顶帽',
+        },
+        Value = '无',
+        Flag = 'charChangerHat',
+        Callback = function(bx)
+            bl.hat = type(bx) == 'table' and bx[1] or bx
+
+            c()
+        end,
+    }
+
+    hatElement = hatBox
+
+    hatScaleElement = bk:Slider{
+        Title = '帽子大小',
+        Desc = '头顶帽子的缩放倍数（0.5～3 倍），默认 1.5 倍',
+        Value = {
+            Min = 0.5,
+            Max = 3,
+            Default = 1.5,
+        },
+        Step = 0.1,
+        Suffix = 'x',
+        Flag = 'charChangerHatScale',
+        Callback = function(bx)
+            bl.hatScale = bx
+
+            c()
+        end,
+    }
+
     function bl.refreshFiles()
         local bw = T()
 
@@ -12253,7 +12868,7 @@ do
             if not bx then
                 pcall(function()
                     ac:Notify{
-                        Title = '角色替换',
+                        Title = '角色模型更换',
                         Content = '无法保存：' .. tostring(by),
                         Duration = 4,
                     }
@@ -16514,7 +17129,7 @@ if ae then
     end
     aa.cfgCode = (function()
         local bZ, b_, b0, b1, b2, b3, b4, b5 = bX.Parser, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_', 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmn', 'opqrstuvwxyz0123456789-_', 
-[[silentAim,fovRadius,showFov,fovColor,aimPart,wallCheck,teamCheck,noSpread,noRecoil,rage,rageAutoFire,rageAutowall,rageHitbox,rageTargetMode,preferBodyLethal,rageMulti,rageScanHz,minDmg,minDmgOverride,minDmgOverrideValue,aa,aaBase,aaYaw,aaSpin,aaJitter,aaJitterDelay,aaPitch,aaOffShot,autoReload,reloadAt,remoteReload,instaReload,reloadSpeed,esp,espEnemyColor,espColorMode,espTColor,espCTColor,espFade,espVisCheck,espVisColor,espTeam,espTeamColor,espDormant,espDormantTime,espMaxDist,espChams,espChamsMode,espChamsOccluded,espFill,espBox,espBoxStyle,espBoxFill,espHealth,espHealthText,espArmor,espNames,espWeapon,espFlags,espDistance,espTextSize,espSkeleton,espHeadDot,espSnap,espSnapFrom,espArrows,espArrowRadius,espArrowSize,soundEsp,soundEspColor,soundEspBox,soundEspLife,thirdPerson,tpDistance,tpHeight,tpShoulder,tpCollide,tpHeadRot,tpHeadFollow,grenadeRadius_,fovChanger,fovSlider,noScopeZoom,noScopeBorders,scopeStyle,scopeColor,scopeLen,scopeGap,scopeThick,noShake,antiFlash,vmChanger,vmChams,vmChamsMaterial,vmChamsColor,vmChamsTransp,charChanger,charChangerTarget,charChangerModel,charChangerFile,charChangerUser,hitMarker,hitMarkerColor,hitMarkerKill,hitMarkerWhere,hitMarkerAnim,hitMarkerTime,hitMarkerShape,hitMarkerSize,hitMarkerThick,hitMarkerGap,hitMarkerOutline,hitMarkerKillScale,hitMarkerDamage,hitMarkerRise,tracerEnabled,tracerColor,tracerWidth,tracerLife,tracerStyle,tracerFrom,tracerRainbow,tracerOnlyHits,impactEnabled,impactSize,impactGlow,impactColor,hitSound,hitSoundId,hitVol,killSound,killSoundId,killVol,bhop,strafe,strafeMode,strafeFastTurn,strafeAlign,wrl_ambient,wrl_ambientColor,wrl_outdoorColor,wrl_shadows,wrl_forcetime,wrl_time,wrl_saturation,wrl_satvalue,wrl_skybox,wrl_skyboxtype,wrl_skyboxid,wrl_fullbright,wrl_bright,wrl_brightness,wrl_exposure,wrl_night,wrl_nightStrength,wrl_fog,wrl_fogColor,wrl_fogStart,wrl_fogEnd,wrl_noPost,wrl_grade,wrl_contrast,wrl_gradeBright,wrl_gradeTint,wrl_bloom,wrl_bloomIntensity,wrl_bloomSize,wrl_bloomThreshold,wrl_asus,wrl_asusValue,wrl_tint,wrl_tintColor,wrl_tintStrength,wrl_weather,wrl_weatherAmount,wrl_drops,wrl_dropColor,wrl_dropDist,wrl_bomb,skinsEnabled,skinFloat,skinStatTrak,skinStatTrakCount,gloveType,gloveSkin,nameSpoof,nameSpoofText,theme,toggleKey,showKeybindList,hitLogs,charChangerId]], {
+[[silentAim,fovRadius,showFov,fovColor,aimPart,wallCheck,teamCheck,noSpread,noRecoil,rage,rageAutoFire,rageAutowall,rageHitbox,rageTargetMode,preferBodyLethal,rageMulti,rageScanHz,minDmg,minDmgOverride,minDmgOverrideValue,aa,aaBase,aaYaw,aaSpin,aaJitter,aaJitterDelay,aaPitch,aaOffShot,autoReload,reloadAt,remoteReload,instaReload,reloadSpeed,esp,espEnemyColor,espColorMode,espTColor,espCTColor,espFade,espVisCheck,espVisColor,espTeam,espTeamColor,espDormant,espDormantTime,espMaxDist,espChams,espChamsMode,espChamsOccluded,espFill,espBox,espBoxStyle,espBoxFill,espHealth,espHealthText,espArmor,espNames,espWeapon,espFlags,espDistance,espTextSize,espSkeleton,espHeadDot,espSnap,espSnapFrom,espArrows,espArrowRadius,espArrowSize,soundEsp,soundEspColor,soundEspBox,soundEspLife,thirdPerson,tpDistance,tpHeight,tpShoulder,tpCollide,tpHeadRot,tpHeadFollow,grenadeRadius_,fovChanger,fovSlider,noScopeZoom,noScopeBorders,scopeStyle,scopeColor,scopeLen,scopeGap,scopeThick,noShake,antiFlash,vmChanger,vmChams,vmChamsMaterial,vmChamsColor,vmChamsTransp,charChanger,charChangerTarget,charChangerModel,charChangerFile,charChangerUser,hitMarker,hitMarkerColor,hitMarkerKill,hitMarkerWhere,hitMarkerAnim,hitMarkerTime,hitMarkerShape,hitMarkerSize,hitMarkerThick,hitMarkerGap,hitMarkerOutline,hitMarkerKillScale,hitMarkerDamage,hitMarkerRise,tracerEnabled,tracerColor,tracerWidth,tracerLife,tracerStyle,tracerFrom,tracerRainbow,tracerOnlyHits,impactEnabled,impactSize,impactGlow,impactColor,hitSound,hitSoundId,hitVol,killSound,killSoundId,killVol,bhop,strafe,strafeMode,strafeFastTurn,strafeAlign,wrl_ambient,wrl_ambientColor,wrl_outdoorColor,wrl_shadows,wrl_forcetime,wrl_time,wrl_saturation,wrl_satvalue,wrl_skybox,wrl_skyboxtype,wrl_skyboxid,wrl_fullbright,wrl_bright,wrl_brightness,wrl_exposure,wrl_night,wrl_nightStrength,wrl_fog,wrl_fogColor,wrl_fogStart,wrl_fogEnd,wrl_noPost,wrl_grade,wrl_contrast,wrl_gradeBright,wrl_gradeTint,wrl_bloom,wrl_bloomIntensity,wrl_bloomSize,wrl_bloomThreshold,wrl_asus,wrl_asusValue,wrl_tint,wrl_tintColor,wrl_tintStrength,wrl_weather,wrl_weatherAmount,wrl_drops,wrl_dropColor,wrl_dropDist,wrl_bomb,skinsEnabled,skinFloat,skinStatTrak,skinStatTrakCount,gloveType,gloveSkin,nameSpoof,nameSpoofText,theme,toggleKey,showKeybindList,hitLogs,charChangerId,charChangerHat,charChangerHatScale,fastFire,fastFireIntervalMs]], {
             Hold = 'h',
             Toggle = 't',
             Always = 'a',
@@ -16886,7 +17501,7 @@ task.spawn(function()
     pcall(function()
         ad:Dialog{
             Title = '加入我们的 QQ群',
-            Content = '1125176583',
+            Content = '11328926833',
             Buttons = {
                 {
                     Title = '点击复制',
