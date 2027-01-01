@@ -320,7 +320,8 @@ local Library = {
     --// Scheme \\--
     IsLightTheme = false,
     Scheme = {
-        BackgroundColor = Color3.fromRGB(15, 15, 15),
+        -- 和快捷按钮同款：纯黑底
+        BackgroundColor = Color3.fromRGB(0, 0, 0),
         MainColor = Color3.fromRGB(25, 25, 25),
         AccentColor = Color3.fromRGB(125, 85, 255),
         OutlineColor = Color3.fromRGB(40, 40, 40),
@@ -335,7 +336,8 @@ local Library = {
         BackgroundImage = "",
 
         --// 界面底板透明度：0 = 原样（纯黑底），1 = 完全透明（背景图直接透出）
-        MenuTransparency = 0.68
+        --// 默认 0.7 = 70% 的界面透明度（底板大半透出，背景图隐约可见）
+        MenuTransparency = 0.7
     },
 
     --// 界面底板层（窗口底 / 侧栏 / 内容区 / 每组群组框），由界面注册，统一做透明处理
@@ -3821,8 +3823,227 @@ function Library:AddDraggableButton(...)
     return DraggableButton
 end
 
---// 手机端快捷按钮（圆形 / 可锁定位置） \\--
--- 供主脚本在屏幕上生成“功能开关”圆钮；SetLocked(true) 后按钮固定，不可拖动，仅保留点击开关
+--// 手机端快捷按钮（图标圆角方钮 / 底部居中横排 / 可锁定位置） \\--
+-- 供主脚本在屏幕上生成“功能开关”快捷按钮；SetLocked(true) 后按钮固定，不可拖动，仅保留点击开关
+-- 样式：黑色半透明长条胶囊小按钮（图标 + 名称 + 状态点），默认在屏幕底部居中横排（可拖动摆放）
+
+local MobileShortcutIconLib = nil
+local MobileShortcutIconState = 0 -- 0 = 未开始，1 = 加载中，2 = 加载完成
+local MobileShortcutPendingIcons = {}
+
+local MobileShortcutIconMap = {
+    ["穿墙"] = "brick-wall",
+    ["隐身"] = "eye-off",
+    ["飞行"] = "plane",
+    ["Fly"] = "plane",
+    ["移速"] = "gauge",
+    ["加速"] = "gauge",
+    ["Rage"] = "flame",
+}
+
+local function MobileShortcutIconFor(LabelText: string): string
+    for Key, IconName in pairs(MobileShortcutIconMap) do
+        if string.find(LabelText, Key, 1, true) then
+            return IconName
+        end
+    end
+
+    return "circle"
+end
+
+local function ApplyMobileShortcutIcon(Target)
+    if MobileShortcutIconState ~= 2 then
+        table.insert(MobileShortcutPendingIcons, Target)
+        return
+    end
+
+    local Ok, Asset = pcall(MobileShortcutIconLib, MobileShortcutIconFor(Target.LabelText))
+
+    if Ok and typeof(Asset) == "string" and Asset ~= "" then
+        Target.Image.Image = Asset
+    end
+end
+
+local function LoadMobileShortcutIcons()
+    if MobileShortcutIconState ~= 0 then
+        return
+    end
+
+    MobileShortcutIconState = 1
+
+    task.spawn(function()
+        local Ok, Result = pcall(function()
+            local Lib = loadstring(game:HttpGetAsync("https://raw.githubusercontent.com/Footagesus/Icons/main/Main-v2.lua"))()
+
+            if type(Lib) == "function" then
+                return Lib
+            elseif type(Lib) == "table" then
+                return Lib.GetIcon or Lib.GetIconByName or Lib.Icon
+            end
+
+            return nil
+        end)
+
+        if Ok and type(Result) == "function" then
+            MobileShortcutIconLib = Result
+        else
+            -- 加载失败时给个空实现，按钮没有图标也能正常用
+            MobileShortcutIconLib = function()
+                return ""
+            end
+        end
+
+        MobileShortcutIconState = 2
+
+        for _, Target in ipairs(MobileShortcutPendingIcons) do
+            pcall(ApplyMobileShortcutIcon, Target)
+        end
+
+        table.clear(MobileShortcutPendingIcons)
+    end)
+end
+
+-- 已创建的快捷按钮注册表：用于底部居中横排的自动排位
+Library.MobileShortcuts = Library.MobileShortcuts or {}
+
+local function ReflowMobileShortcuts()
+    local Ordered = {}
+
+    for _, Item in ipairs(Library.MobileShortcuts) do
+        if Item.Button and Item.Button.Parent then
+            table.insert(Ordered, Item)
+        end
+    end
+
+    table.sort(Ordered, function(A, B)
+        return (A.Index or 0) < (B.Index or 0)
+    end)
+
+    -- 长条胶囊按钮宽度不一，按各自实际宽度从中间往两边排
+    local Gap = 6
+    local TotalWidth = 0
+
+    for Slot, Item in ipairs(Ordered) do
+        TotalWidth += Item.Button.Size.X.Offset
+
+        if Slot < #Ordered then
+            TotalWidth += Gap
+        end
+    end
+
+    local Cursor = -(TotalWidth / 2)
+
+    for _, Item in ipairs(Ordered) do
+        if not Item.Moved then
+            Item.Button.Position = UDim2.new(0.5, Cursor, 1, -80)
+        end
+
+        Cursor += Item.Button.Size.X.Offset + Gap
+    end
+end
+
+--// 手机快捷按钮布局：供「配置」保存 / 恢复按钮位置 //--
+-- 按按钮文字索引；只记录拖过的按钮 (Moved)，没拖过的保持默认横排
+Library.MobileShortcutLayout = Library.MobileShortcutLayout or {}
+
+local function EncodeShortcutPosition(Pos: UDim2)
+    return { Pos.X.Scale, Pos.X.Offset, Pos.Y.Scale, Pos.Y.Offset }
+end
+
+local function DecodeShortcutPosition(Data): UDim2?
+    if type(Data) ~= "table" then
+        return nil
+    end
+
+    local XS, XO = tonumber(Data[1]), tonumber(Data[2])
+    local YS, YO = tonumber(Data[3]), tonumber(Data[4])
+
+    if not (XS and XO and YS and YO) then
+        -- 兼容 { x = , y = } 的绝对像素写法
+        XO, YO = tonumber(Data.x), tonumber(Data.y)
+        if not (XO and YO) then
+            return nil
+        end
+        XS, YS = 0, 0
+    end
+
+    return UDim2.new(XS, XO, YS, YO)
+end
+
+local function ClampShortcut(Button)
+    local Camera = workspace.CurrentCamera
+    local Viewport = (Camera and Camera.ViewportSize) or Vector2.new(1280, 720)
+    local Size = Button.AbsoluteSize
+    local Pos = Button.Position
+    local MaxX = math.max(0, Viewport.X - Size.X)
+    local MaxY = math.max(0, Viewport.Y - Size.Y)
+
+    Button.Position = UDim2.fromOffset(
+        math.clamp(Pos.X.Offset + Pos.X.Scale * Viewport.X, 0, MaxX),
+        math.clamp(Pos.Y.Offset + Pos.Y.Scale * Viewport.Y, 0, MaxY)
+    )
+end
+
+local function ApplyShortcutPosition(Shortcut, Rec)
+    local Button = Shortcut.Button
+    if not Button or not Button.Parent then
+        return false
+    end
+
+    local Pos = DecodeShortcutPosition(if type(Rec) == "table" and Rec.position then Rec.position else Rec)
+    if not Pos then
+        return false
+    end
+
+    Button.Position = Pos
+    ClampShortcut(Button)
+    Shortcut.Moved = true
+    return true
+end
+
+function Library:GetMobileShortcutLayout()
+    local Out = {}
+
+    for _, Shortcut in ipairs(Library.MobileShortcuts) do
+        if Shortcut.Moved and Shortcut.Button and Shortcut.Button.Parent then
+            Out[Shortcut.LabelText] = {
+                position = EncodeShortcutPosition(Shortcut.Button.Position),
+                index = Shortcut.Index,
+            }
+        end
+    end
+
+    return Out
+end
+
+function Library:ApplyMobileShortcutLayout(Layout)
+    if type(Layout) ~= "table" then
+        return 0
+    end
+
+    -- 存起来：之后才创建的按钮（例如后开的「手机快捷按钮」）也会按这个位置摆放
+    Library.MobileShortcutLayout = Layout
+    local Applied = 0
+
+    for _, Shortcut in ipairs(Library.MobileShortcuts) do
+        if ApplyShortcutPosition(Shortcut, Layout[Shortcut.LabelText]) then
+            Applied += 1
+        end
+    end
+
+    return Applied
+end
+
+function Library:ResetMobileShortcutLayout()
+    Library.MobileShortcutLayout = {}
+
+    for _, Item in ipairs(Library.MobileShortcuts) do
+        Item.Moved = false
+    end
+
+    ReflowMobileShortcuts()
+end
+
 function Library:AddMobileShortcut(...)
     local Params = select(1, ...)
 
@@ -3832,9 +4053,6 @@ function Library:AddMobileShortcut(...)
     local Locked
     local Index
     local Position
-    local Circle
-    local Diameter
-    local Rows
 
     if typeof(Params) == "table" then
         Text = Params.Text
@@ -3843,16 +4061,11 @@ function Library:AddMobileShortcut(...)
         Locked = Params.Locked
         Index = Params.Index
         Position = Params.Position
-        Circle = Params.Circle
-        Diameter = Params.Size
-        Rows = Params.Rows
     else
         Text = Params
         Callback = select(2, ...)
         Locked = select(3, ...)
     end
-
-    local IsCircle = Circle ~= false
 
     local Shortcut = {
         Connections = {},
@@ -3860,39 +4073,94 @@ function Library:AddMobileShortcut(...)
         Destroyed = false,
         LabelText = tostring(Text or ""),
         StateText = tostring(State or ""),
+        Index = tonumber(Index) or 0,
+        Moved = false,
     }
 
+    -- 长条圆润（胶囊）小按钮：图标 + 名称 + 状态点，横向排列
+    local PillHeight = 26
+    local TextWidth = 26
+
+    pcall(function()
+        local Bounds = TextService:GetTextSize(Shortcut.LabelText, 12, Enum.Font.SourceSansSemibold, Vector2.new(400, 50))
+
+        if Bounds and Bounds.X > 0 then
+            TextWidth = Bounds.X
+        end
+    end)
+
+    local PillWidth = math.clamp(math.floor(TextWidth) + 46, 60, 120)
+
     local Button = New("TextButton", {
-        BackgroundColor3 = "BackgroundColor",
-        TextColor3 = "FontColor",
-        TextSize = 6,
+        BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+        BackgroundTransparency = 0.4,
+        Text = "",
         AutoButtonColor = false,
-        Position = UDim2.fromOffset(6, 6),
-        Size = UDim2.fromOffset(56, 36),
+        Position = Position or UDim2.new(0.5, 0, 1, -80),
+        Size = UDim2.fromOffset(PillWidth, PillHeight),
         ZIndex = 1,
         Parent = Floats,
     })
 
-    if IsCircle then
-        -- 圆形：单独建 UICorner，不放进 Library.Corners，避免切换主题时被改回小圆角
-        New("UICorner", {
-            CornerRadius = UDim.new(0.5, 0),
-            Parent = Button,
-        })
-    else
-        table.insert(
-            Library.Corners,
-            New("UICorner", {
-                CornerRadius = UDim.new(0, Library.CornerRadius),
-                Parent = Button,
-            })
-        )
-    end
+    New("UICorner", {
+        CornerRadius = UDim.new(1, 0),
+        Parent = Button,
+    })
 
-    local Outline, ShadowOutline = Library:AddOutline(Button)
+    local Outline = New("UIStroke", {
+        Color = Color3.fromRGB(70, 70, 70),
+        Thickness = 1,
+        Transparency = 0.55,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        Parent = Button,
+    })
+
+    local Icon = New("ImageLabel", {
+        Size = UDim2.fromOffset(14, 14),
+        Position = UDim2.new(0, 8, 0.5, -7),
+        BackgroundTransparency = 1,
+        ImageColor3 = Color3.fromRGB(150, 150, 150),
+        Active = false,
+        Parent = Button,
+    })
+
+    local Label = New("TextLabel", {
+        Size = UDim2.new(1, -40, 1, 0),
+        Position = UDim2.new(0, 27, 0, 0),
+        BackgroundTransparency = 1,
+        Text = Shortcut.LabelText,
+        TextColor3 = Color3.fromRGB(140, 140, 140),
+        TextSize = 12,
+        Font = Enum.Font.SourceSansSemibold,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        Active = false,
+        Parent = Button,
+    })
+
+    local Dot = New("Frame", {
+        Size = UDim2.fromOffset(6, 6),
+        Position = UDim2.new(1, -14, 0.5, -3),
+        BackgroundColor3 = Color3.fromRGB(46, 125, 50),
+        BorderSizePixel = 0,
+        Active = false,
+        Parent = Button,
+    })
+
+    New("UICorner", {
+        CornerRadius = UDim.new(1, 0),
+        Parent = Dot,
+    })
 
     Shortcut.Button = Button
     Shortcut.Outline = Outline
+    Shortcut.Icon = Icon
+    Shortcut.Label = Label
+    Shortcut.Dot = Dot
+
+    -- 异步加载 Lucide 图标，失败时留空（不影响按钮使用）
+    ApplyMobileShortcutIcon({ Image = Icon, LabelText = Shortcut.LabelText })
+    LoadMobileShortcutIcons()
 
     local Pressed
     local PressPos
@@ -3931,42 +4199,59 @@ function Library:AddMobileShortcut(...)
         StartPos = nil
     end
 
-    function Shortcut:RefreshText()
-        if IsCircle then
-            Button.Text = string.format("%s\n%s", Shortcut.LabelText, Shortcut.StateText)
+    local IsOn = false
+
+    local function Apply()
+        if IsOn then
+            Button.BackgroundTransparency = 0.2
+            Outline.Color = Shortcut.Locked and Color3.fromRGB(235, 235, 235) or Color3.fromRGB(10, 10, 10)
+            Outline.Transparency = Shortcut.Locked and 0.05 or 0.35
+            Outline.Thickness = Shortcut.Locked and 2 or 1.5
+            Dot.BackgroundColor3 = Color3.fromRGB(48, 255, 106)
+            Label.TextColor3 = Color3.fromRGB(255, 255, 255)
+            Icon.ImageColor3 = Color3.fromRGB(255, 255, 255)
         else
-            Button.Text = string.format("%s %s", Shortcut.LabelText, Shortcut.StateText)
+            Button.BackgroundTransparency = 0.4
+            Outline.Color = Shortcut.Locked and Color3.fromRGB(235, 235, 235) or Color3.fromRGB(70, 70, 70)
+            Outline.Transparency = Shortcut.Locked and 0.05 or 0.55
+            Outline.Thickness = Shortcut.Locked and 2 or 1
+            Dot.BackgroundColor3 = Color3.fromRGB(46, 125, 50)
+            Label.TextColor3 = Color3.fromRGB(140, 140, 140)
+            Icon.ImageColor3 = Color3.fromRGB(150, 150, 150)
         end
+    end
+
+    function Shortcut:RefreshText()
+        Label.Text = Shortcut.LabelText
     end
 
     function Shortcut:SetText(NewText)
         Shortcut.LabelText = tostring(NewText or "")
         Shortcut:RefreshText()
+        ApplyMobileShortcutIcon({ Image = Icon, LabelText = Shortcut.LabelText })
     end
 
     function Shortcut:SetState(NewState)
         Shortcut.StateText = tostring(NewState or "")
-        Shortcut:RefreshText()
+
+        IsOn = NewState == true
+            or Shortcut.StateText == "开"
+            or Shortcut.StateText == "true"
+            or Shortcut.StateText == "1"
+
+        Apply()
     end
 
     function Shortcut:SetActive(Active)
-        if Active then
-            Button.BackgroundColor3 = Library.Scheme.AccentColor
-            Button.TextColor3 = Library.Scheme.WhiteColor
-        else
-            Button.BackgroundColor3 = Library.Scheme.BackgroundColor
-            Button.TextColor3 = Library.Scheme.FontColor
-        end
+        IsOn = Active == true
+        Apply()
     end
 
     function Shortcut:SetLocked(Value)
         Shortcut.Locked = Value == true
 
-        -- 锁定后用亮色描边提示，一眼看出这个圆钮已经固定
-        if Outline then
-            Outline.Color = Shortcut.Locked and Library.Scheme.FontColor or Library.Scheme.OutlineColor
-            Outline.Thickness = Shortcut.Locked and 2 or 1
-        end
+        -- 锁定后用亮色描边提示，一眼看出这个按钮已经固定
+        Apply()
 
         if Shortcut.Locked then
             StopPress()
@@ -4006,60 +4291,31 @@ function Library:AddMobileShortcut(...)
             table.remove(Library.DraggableElements, ElemIndex)
         end
 
-        Button:Destroy()
-    end
-
-    if IsCircle then
-        local Size = math.max(44, tonumber(Diameter) or 58)
-
-        Button.TextScaled = true
-        Button.TextWrapped = true
-        Button.Size = UDim2.fromOffset(Size, Size)
-        Button.TextSize = 15
-
-        New("UIPadding", {
-            PaddingTop = UDim.new(0, 8),
-            PaddingBottom = UDim.new(0, 8),
-            PaddingLeft = UDim.new(0, 6),
-            PaddingRight = UDim.new(0, 6),
-            Parent = Button,
-        })
-    else
-        -- 矩形模式：按最长文案预先量好，状态切换只换文字
-        local Measured = string.format("%s %s (锁)", Shortcut.LabelText, Shortcut.StateText)
-        local OkBounds, BoundsX, BoundsY = pcall(function()
-            return Library:GetTextBounds(Measured, Library.Scheme.Font, 15)
-        end)
-
-        if not OkBounds then
-            BoundsX, BoundsY = 88, 16
+        local RegIndex = table.find(Library.MobileShortcuts, Shortcut)
+        if RegIndex then
+            table.remove(Library.MobileShortcuts, RegIndex)
         end
 
-        Button.Size = UDim2.fromOffset(math.max(92, (BoundsX or 88) + 26), math.max(34, (BoundsY or 16) + 14))
+        Button:Destroy()
+
+        ReflowMobileShortcuts()
     end
 
     Shortcut:RefreshText()
-    Shortcut:SetActive(false)
-
-    if Position then
-        Button.Position = Position
-    else
-        -- 默认贴右侧竖排，一列放满 Rows 个后自动往左排下一列
-        local Slot = math.max(1, tonumber(Index) or 1)
-        local PerColumn = math.max(1, tonumber(Rows) or 3)
-        local Column = math.floor((Slot - 1) / PerColumn)
-        local Row = (Slot - 1) % PerColumn
-        local Viewport = GetViewport()
-        local Gap = 10
-
-        Button.Position = UDim2.fromOffset(
-            math.max(8, Viewport.X - 12 - Button.Size.X.Offset - Column * (Button.Size.X.Offset + Gap)),
-            96 + Row * (Button.Size.Y.Offset + Gap)
-        )
-    end
+    Shortcut:SetState(Shortcut.StateText)
 
     if not table.find(Library.DraggableElements, Button) then
         table.insert(Library.DraggableElements, Button)
+    end
+
+    -- 参与底部居中横排的自动排位；外部指定 Position 时视为已手动摆放
+    if Position then
+        Shortcut.Moved = true
+    else
+        table.insert(Library.MobileShortcuts, Shortcut)
+        -- 配置 / 自动存档里拖过的位置，创建时就还原
+        ApplyShortcutPosition(Shortcut, Library.MobileShortcutLayout and Library.MobileShortcutLayout[Shortcut.LabelText])
+        ReflowMobileShortcuts()
     end
 
     table.insert(Shortcut.Connections, Button.InputBegan:Connect(function(Input: InputObject)
@@ -4071,13 +4327,23 @@ function Library:AddMobileShortcut(...)
 
         Pressed = Input
         PressPos = Input.Position
-        StartPos = Button.Position
+
+        -- 默认位置带 Scale（底部居中），按下时换算成纯 Offset，避免拖动时跳位
+        StartPos = UDim2.fromOffset(
+            Button.Position.X.Offset + Button.Position.X.Scale * Floats.AbsoluteSize.X,
+            Button.Position.Y.Offset + Button.Position.Y.Scale * Floats.AbsoluteSize.Y
+        )
+
         Moved = false
 
         PressConnection = Input.Changed:Connect(function()
             if Input.UserInputState == Enum.UserInputState.End then
                 StopPress()
                 ClampInside()
+                -- 拖完立刻落盘：重进脚本 / 加载配置都能还原这个位置
+                if Moved and _G.YZSaveUiLayout then
+                    pcall(_G.YZSaveUiLayout)
+                end
             end
         end)
     end))
@@ -4089,11 +4355,14 @@ function Library:AddMobileShortcut(...)
 
         local Delta = Input.Position - PressPos
 
-        if Delta.Magnitude > 5 then
+        if Delta.Magnitude > 6 then
             Moved = true
+            Shortcut.Moved = true -- 拖过的按钮保留用户摆放位置，不再参与自动排位
         end
 
-        Button.Position = UDim2.fromOffset(StartPos.X.Offset + Delta.X, StartPos.Y.Offset + Delta.Y)
+        if Moved then
+            Button.Position = UDim2.fromOffset(StartPos.X.Offset + Delta.X, StartPos.Y.Offset + Delta.Y)
+        end
     end))
 
     table.insert(Shortcut.Connections, Button.Activated:Connect(function()
@@ -11665,8 +11934,9 @@ end
 function Library:GetEffectiveMenuTransparency()
     local Value = math.clamp(tonumber(Library.Scheme.MenuTransparency) or 0, 0, 1)
     -- 没设背景图时压低上限：纯透明只剩控件悬在游戏画面上，文字根本看不清
+    -- 上限 0.4 = 快捷按钮同款的半透明黑底
     if not Library.HasBackgroundImage then
-        return math.min(Value, 0.35)
+        return math.min(Value, 0.4)
     end
     return Value
 end
@@ -17055,7 +17325,7 @@ local ThemeManager = {
     BuiltInThemes = {
         ["Default"] = {
             1,
-            { FontColor = "ffffff", MainColor = "191919", AccentColor = "7d55ff", BackgroundColor = "0f0f0f", OutlineColor = "282828", BackgroundImage = "" },
+            { FontColor = "ffffff", MainColor = "191919", AccentColor = "7d55ff", BackgroundColor = "000000", OutlineColor = "282828", BackgroundImage = "" },
         },
         ["BBot"] = {
             2,
@@ -18651,6 +18921,7 @@ function SaveManager:SaveJSON(ConfigName)
 
         objects = {},
         keybindMenu = nil,
+        uiLayout = nil,
     }
 
     if Library.KeybindFrame then
@@ -18675,6 +18946,14 @@ function SaveManager:SaveJSON(ConfigName)
             settingsPosition = SettingsPosition,
             hidden = Hidden,
         }
+    end
+
+    --// UI 布局（HUD 位置 + 手机快捷按钮位置）：随配置一起保存
+    if _G.YZGetUiLayout then
+        local Success, Layout = pcall(_G.YZGetUiLayout)
+        if Success and type(Layout) == "table" then
+            CurrentData.uiLayout = Layout
+        end
     end
 
     --// Toggles
@@ -18818,6 +19097,18 @@ function SaveManager:LoadJSON(Content: string)
                 KeybindMenu.SettingsFrame.Position = SettingsPosition
             end
             KeybindMenu:SetSettingsOpen(false)
+        end
+    end
+
+    --// UI 布局（HUD 位置 + 手机快捷按钮位置）
+    if typeof(Decoded.uiLayout) == "table" then
+        if _G.YZApplyUiLayout then
+            task.defer(function()
+                pcall(_G.YZApplyUiLayout, Decoded.uiLayout)
+            end)
+        else
+            -- 配置在 UI 元素创建前被加载：先暂存，布局模块就绪后再补应用
+            _G.YZPendingUiLayout = Decoded.uiLayout
         end
     end
 
@@ -19506,6 +19797,10 @@ end
 -- 流程：base64 解码 -> writefile 落盘 -> getcustomasset 转成游戏内资产 -> 铺到窗口底层。
 -- 内嵌数据万一解码失败（个别执行器对超长字符串有限制），自动回退到网络图源。
 do
+    -- 悬浮窗保留内嵌动漫背景图：默认自动加载（内嵌数据 -> 网络兜底 -> 渐变兜底）。
+    -- 想改成纯黑半透明无图风格：把下面的 true 改成 false 即可整条关闭。
+    local BG_ENABLED = true
+
     local BG_FILE = 'YZHUB/ui_background_v3.jpg'
 
     --[[ 1100x580 / JPEG 质量 72 ]]
@@ -20803,6 +21098,10 @@ WueFNgvuU5am9FEhzU4CHj+b8maixLres/Pf+Z/8c/wFf//Z
 
     -- 终极兜底：没有可用图片时，给窗口加一层渐变，至少不是一片死黑
     local function buildFallbackBackdrop()
+        if not BG_ENABLED then
+            return
+        end
+
         pcall(function()
             local base = Library.BackgroundImageLabel and Library.BackgroundImageLabel.Parent
             if not base or base:FindFirstChild('YZHUB_BgGradient') then return end
@@ -20824,6 +21123,10 @@ WueFNgvuU5am9FEhzU4CHj+b8maixLres/Pf+Z/8c/wFf//Z
 
     -- 完整走一遍：素材 ID -> 内嵌数据 -> 网络图源
     local function loadBackground()
+        if not BG_ENABLED then
+            return false
+        end
+
         if BG_ASSET_ID ~= '' then
             local id = tostring(BG_ASSET_ID)
             if not string.find(id, 'rbxassetid://', 1, true) then
@@ -20893,6 +21196,10 @@ WueFNgvuU5am9FEhzU4CHj+b8maixLres/Pf+Z/8c/wFf//Z
     -- 自动加载：一直重试到成功为止（最长约 40 秒），不需要手动点任何按钮。
     -- 手机执行器刚注入时文件系统 / 资产服务往往要几秒才就绪，一次性尝试很容易全部落空。
     task.spawn(function()
+        if not BG_ENABLED then
+            return
+        end
+
         local waited = 0
         while waited < 180 do
             if ensureBackground() then return end
@@ -21297,6 +21604,115 @@ Toggles.SilentAim360 = SA_Tab:AddToggle('SilentAim360', { Text = '360° 模式',
 Toggles.SilentAimVisibleCheck = SA_Tab:AddToggle('SilentAimVisibleCheck', { Text = '可见性检测', Default = true })
 Toggles.SilentAimTeamCheck = SA_Tab:AddToggle('SilentAimTeamCheck', { Text = '队友保护检测', Default = true })
 
+-- Rage
+Toggles.RageBot = Rage_Tab:AddToggle('RageBot', { Text = '启用', Default = false })
+Toggles.RageBot:AddKeyPicker('RageBotBind', { Default = 'None', SyncToggleState = false, Modes = { 'Toggle', 'Hold', 'Always' }, Text = 'Ragebot' })
+Rage_Tab:AddDivider()
+Toggles.RageBotBrutal = Rage_Tab:AddToggle('RageBotBrutal', {
+    Text = '暴力模式（超暴力）',
+    Default = false,
+    Tooltip = '锁定爆头 + 单包多发 + 同一帧清空全图目标，极其暴力'
+})
+local BrutalDep = Rage_Tab:AddDependencyBox()
+BrutalDep:SetupDependencies({ { Toggles.RageBotBrutal, true } })
+Options.RageBrutalDelay = BrutalDep:AddSlider('RageBrutalDelay', {
+    Text = '清场间隔（秒）',
+    Default = 0.01,
+    Min = 0.001,
+    Max = 0.05,
+    Rounding = 3,
+    Compact = false
+})
+Rage_Tab:AddDivider()
+Toggles.RageMultiPacket = Rage_Tab:AddToggle('RageMultiPacket', {
+    Text = '一包多发（通常不用开启）',
+    Default = false,
+    Tooltip = '不再重复 FireServer，而是把重复命中直接塞进同一个子弹包，服务端同一帧逐条结算'
+})
+local MultiPacketDep = Rage_Tab:AddDependencyBox()
+MultiPacketDep:SetupDependencies({ { Toggles.RageMultiPacket, true } })
+Options.RageMultiPacketCount = MultiPacketDep:AddSlider('RageMultiPacketCount', {
+    Text = '单包命中次数',
+    Default = 3,
+    Min = 2,
+    Max = 6,
+    Rounding = 0,
+    Compact = false
+})
+Rage_Tab:AddDivider()
+Toggles.RageBotTargetInmatesAsCrim = Rage_Tab:AddToggle('RageBotTargetInmatesAsCrim', { Text = '攻击囚犯（视作罪犯）', Default = false })
+Rage_Tab:AddDivider()
+Toggles.RageBotAutoEquip = Rage_Tab:AddToggle('RageBotAutoEquip', { Text = '自动装备武器', Default = true })
+Toggles.RageBotAutoWeapon = Rage_Tab:AddToggle('RageBotAutoWeapon', { Text = '自动拾取武器', Default = false })
+Rage_Tab:AddDivider()
+Toggles.RageBotShootThroughCars = Rage_Tab:AddToggle('RageBotShootThroughCars', { Text = '穿车射击', Default = true })
+Options.RageBotCarPenetration = WXDrop(Rage_Tab, 'RageBotCarPenetration', { Text = '载具穿透模式', Values = { 'Windows & Non-Solid', 'All Car Parts' }, Default = 1 })
+Toggles.RageBotDisableInVehicle = Rage_Tab:AddToggle('RageBotDisableInVehicle', { Text = '载具内禁用', Default = true })
+Rage_Tab:AddDivider()
+Toggles.AutoDetectCheaters = Rage_Tab:AddToggle('AutoDetectCheaters', { Text = '自动检测脚本', Default = false, Tooltip = '扫描玩家的加速、飞行、传送与虚空存活行为' })
+Toggles.RageBotPrioritizeCheaters = Rage_Tab:AddToggle('RageBotPrioritizeCheaters', { Text = '优先攻击脚本', Default = false, Tooltip = '自动优先锁定已检测到的脚本' })
+Toggles.CheaterNotify = Rage_Tab:AddToggle('CheaterNotify', { Text = '脚本提示', Default = false, Tooltip = '检测到脚本时在屏幕弹出提示' })
+Rage_Tab:AddDivider()
+Toggles.AntiAutoDodge = Rage_Tab:AddToggle('AntiAutoDodge', {
+    Text = '反自动躲避',
+    Default = false,
+    Tooltip = '针对靠无敌帧 + 自动闪避的对手：无敌期间保持锁定但不开火，无敌一结束立刻补枪'
+})
+local AntiDodgeDep = Rage_Tab:AddDependencyBox()
+AntiDodgeDep:SetupDependencies({ { Toggles.AntiAutoDodge, true } })
+Options.AntiDodgeHoldMode = WXDrop(AntiDodgeDep, 'AntiDodgeHoldMode', {
+    Text = '无敌期间', Default = 1,
+    Values = { '停火等待（推荐）', '停火 + 后撤规避', '持续尝试（不停火）' }
+})
+Toggles.AntiDodgeDetect = AntiDodgeDep:AddToggle('AntiDodgeDetect', {
+    Text = '自动标记躲避脚本',
+    Default = true,
+    Tooltip = '空枪 + 受击瞬间侧移/瞬移判定为自动躲避，标记后同步到「优先攻击脚本」和 ESP 的 [hacker] 标记'
+})
+Toggles.AntiDodgeLead = AntiDodgeDep:AddToggle('AntiDodgeLead', {
+    Text = '对躲避开提前量',
+    Default = true,
+    Tooltip = '被标记为自动躲避后按实测速度打提前量，避免他一直侧移吃不到枪；与 HvH 解析器同时开启时以解析器为准'
+})
+Options.AntiDodgeExtraFire = AntiDodgeDep:AddSlider('AntiDodgeExtraFire', {
+    Text = '无敌结束补枪（发）',
+    Default = 3, Min = 0, Max = 10, Rounding = 0, Compact = false
+})
+Options.AntiDodgeMaxHold = AntiDodgeDep:AddSlider('AntiDodgeMaxHold', {
+    Text = '最长等待（秒）',
+    Default = 4.5, Min = 1, Max = 15, Rounding = 1, Compact = false
+})
+Options.AntiDodgeAttackDelay = AntiDodgeDep:AddSlider('AntiDodgeAttackDelay', {
+    Text = '无敌结束后延迟开火（秒）',
+    Default = 0.03, Min = 0, Max = 0.6, Rounding = 2, Compact = false,
+    Tooltip = '避免无敌最后一帧还没同步完就出包，导致伤害被吞'
+})
+Toggles.AntiDodgeNotify = AntiDodgeDep:AddToggle('AntiDodgeNotify', {
+    Text = '状态提示',
+    Default = true,
+    Tooltip = '目标进入 / 退出无敌时在屏幕弹出提示'
+})
+_G.WXAntiDodgeLabel = Rage_Tab:AddLabel('反躲避：待机')
+Rage_Tab:AddDivider()
+Toggles.Resolver = Rage_Tab:AddToggle('Resolver', { Text = 'HvH 解析器', Default = false, Tooltip = '高级 HvH 解析器：反制反瞄准（自旋 / 抖动）、CFrame 位置失同步与假碰撞箱' })
+Options.ResolverMode = WXDrop(Rage_Tab, 'ResolverMode', { Text = '解析模式', Values = { 'Adaptive Auto', 'Axis Pivot (Anti-Spin)', 'Velocity Prediction', 'Bruteforce' }, Default = 1 })
+Toggles.ResolverLog = Rage_Tab:AddToggle('ResolverLog', { Text = '解析提示', Default = false, Tooltip = '检测到并解析敌方反瞄准时在屏幕提示' })
+
+-- 手机端快捷按钮（Rage）
+Rage_Tab:AddDivider()
+Toggles.RageBotMobile = Rage_Tab:AddToggle('RageBotMobile', {
+    Text = '手机快捷按钮',
+    Default = Library.IsMobile,
+    Tooltip = '开启后在屏幕上生成一个 Ragebot 开关按钮，可拖动摆放'
+})
+local RageMobileDep = Rage_Tab:AddDependencyBox()
+RageMobileDep:SetupDependencies({ { Toggles.RageBotMobile, true } })
+Toggles.RageBotMobileLock = RageMobileDep:AddToggle('RageBotMobileLock', {
+    Text = '锁定快捷按钮',
+    Default = false,
+    Tooltip = '开启后按钮固定位置，无法拖动，只保留点击开关 Ragebot'
+})
+
 -- 目标过滤：白名单 / 黑名单
 Rage_Tab:AddDivider()
 Toggles.RageWhitelistEnabled = Rage_Tab:AddToggle('RageWhitelistEnabled', {
@@ -21342,7 +21758,7 @@ Options.CustomFireRate = GunMods_Tab:AddSlider('CustomFireRate', { Text = '自�
 GunMods_Tab:AddDivider()
 Toggles.AlwaysAutomatic = GunMods_Tab:AddToggle('AlwaysAutomatic', { Text = '始终全自动', Default = false })
 Toggles.FireRateApplyManual = GunMods_Tab:AddToggle('FireRateApplyManual', { Text = '应用于手动射击', Default = true })
-Toggles.FireRateApplyRage = GunMods_Tab:AddToggle('FireRateApplyRage', { Text = '应用于静默自瞄', Default = true })
+Toggles.FireRateApplyRage = GunMods_Tab:AddToggle('FireRateApplyRage', { Text = '应用于Ragebot', Default = true })
 
 
 GunMods_Tab:AddDivider()
@@ -21403,178 +21819,7 @@ GunMods_Tab:AddDivider()
 Toggles.ShieldBypass = GunMods_Tab:AddToggle('ShieldBypass', { Text = '穿透防暴盾', Default = false, Tooltip = '无视防暴盾碰撞，直接穿透命中目标' })
 Toggles.ShieldBypassRiot = Toggles.ShieldBypass
 
--- ====================== 侦测包（Damage Probe） ======================
-local Probe_Tab = CombatBox:AddTab('侦测包')
-local ProbeLastLabel
 
-local function isValidProbeTarget(p)
-    if p == LP then return false end
-    local char = p.Character
-    if not char then return false end
-    local hum = char:FindFirstChild('Humanoid')
-    if not hum or hum.Health <= 0 then return false end
-    return true
-end
-
-local function getProbeTarget()
-    local sel = Options.ProbeTarget and Options.ProbeTarget.Value
-    if sel and sel ~= '自动（最近敌人）' then
-        local p = Players:FindFirstChild(sel)
-        if p and isValidProbeTarget(p) then return p end
-    end
-    local myChar = LP.Character
-    local myRoot = myChar and myChar:FindFirstChild('HumanoidRootPart')
-    local myPos = myRoot and myRoot.Position
-    local best, bestDist = nil, math.huge
-    for _, p in ipairs(Players:GetPlayers()) do
-        if isValidProbeTarget(p) then
-            local pc = p.Character
-            local hrp = pc and pc:FindFirstChild('HumanoidRootPart')
-            if hrp and myPos then
-                local d = (hrp.Position - myPos).Magnitude
-                if d < bestDist then bestDist = d; best = p end
-            end
-        end
-    end
-    return best, bestDist
-end
-
--- 发送完整伤害包：近战直接伤害 + 射击完整子弹包（双通道，确保伤害送达）
-local function sendFullDamagePacket(target, damage)
-    local char = target and target.Character
-    local hum = char and char:FindFirstChild('Humanoid')
-    if not hum then return false end
-    local part = char:FindFirstChild('Head') or char:FindFirstChild('HumanoidRootPart')
-    if not part then return false end
-
-    -- 通道 1：近战直接伤害（完整参数：目标 + 伤害 + 击退）
-    local melee = ReplicatedStorage:FindFirstChild('meleeEvent')
-        or (ReplicatedStorage:FindFirstChild('Remotes') and ReplicatedStorage.Remotes:FindFirstChild('meleeEvent'))
-    if melee then
-        pcall(function() melee:FireServer(target, damage, 1) end)
-    end
-
-    -- 通道 2：射击完整子弹包（起点 + 命中点 + 命中部位）
-    local myChar = LP.Character
-    local tool = myChar and myChar:FindFirstChildOfClass('Tool')
-    local muzzle = tool and tool:FindFirstChild('Muzzle')
-    local origin = muzzle and muzzle.Position
-    if not origin then
-        local head = myChar and myChar:FindFirstChild('Head')
-        origin = head and head.Position
-    end
-    if origin then
-        pcall(function()
-            ShootEvent:FireServer({ { origin, part.Position, part } })
-        end)
-    end
-    return true
-end
-
-local function runDamageProbe()
-    local target = getProbeTarget()
-    if not target then
-        Library:Notify({ Title = '侦测包', Description = '未找到可用目标', Time = 4 })
-        return
-    end
-    local char = target.Character
-    local hum = char and char:FindFirstChild('Humanoid')
-    if not hum then
-        Library:Notify({ Title = '侦测包', Description = '目标无效', Time = 4 })
-        return
-    end
-
-    local h0 = hum.Health
-    local maxH = hum.MaxHealth
-    local hasFF = char:FindFirstChildOfClass('ForceField') ~= nil
-    local damage = (Options.ProbeDamage and Options.ProbeDamage.Value) or 100
-    local count = (Options.ProbeCount and Options.ProbeCount.Value) or 1
-
-    if ProbeLastLabel then
-        ProbeLastLabel:SetText(string.format('侦测中… 目标 %s（%.0f HP）', target.Name, h0))
-    end
-
-    task.spawn(function()
-        for _ = 1, count do
-            if not hum.Parent or hum.Health <= 0 then break end
-            sendFullDamagePacket(target, damage)
-            task.wait(0.06)
-        end
-        task.wait(0.4)
-        local h1 = hum.Health
-        local delta = h0 - h1
-        local status
-        if h1 <= 0 then
-            status = string.format('击杀成功：%s 已死亡（%.0f → 0）', target.Name, h0)
-        elseif delta > 0 then
-            status = string.format('命中：%s 掉血 %d（%.0f → %.0f / %.0f）', target.Name, math.floor(delta + 0.5), h0, h1, maxH)
-        elseif hasFF then
-            status = string.format('目标有 ForceField：伤害被吸收（%.0f 未变）', h0)
-        else
-            status = string.format('未掉血：%s 可能无敌/锁血/减伤/超范围（%.0f 未变）', target.Name, h0)
-        end
-        if ProbeLastLabel then
-            ProbeLastLabel:SetText(status)
-        end
-        Library:Notify({ Title = '侦测包', Description = status, Time = 6 })
-    end)
-end
-
-local function updateProbePlayers()
-    if not Options.ProbeTarget then return end
-    local names = { '自动（最近敌人）' }
-    for _, p in Players:GetPlayers() do
-        if p ~= LP then table.insert(names, p.Name) end
-    end
-    Options.ProbeTarget.Values = names
-    if Options.ProbeTarget.SetValues then
-        Options.ProbeTarget:SetValues(names)
-    end
-end
-
--- 侦测包 UI
-Options.ProbeTarget = WXDrop(Probe_Tab, 'ProbeTarget', {
-    Text = '侦测目标',
-    Values = { '自动（最近敌人）' },
-    Default = 1,
-    Multi = false
-})
-
-Options.ProbeDamage = Probe_Tab:AddSlider('ProbeDamage', {
-    Text = '伤害值（完整伤害包）',
-    Default = 100,
-    Min = 1,
-    Max = 1000,
-    Rounding = 0,
-    Compact = false
-})
-
-Options.ProbeCount = Probe_Tab:AddSlider('ProbeCount', {
-    Text = '发送次数',
-    Default = 1,
-    Min = 1,
-    Max = 10,
-    Rounding = 0,
-    Compact = false
-})
-
-Probe_Tab:AddDivider()
-ProbeLastLabel = Probe_Tab:AddLabel('侦测结果：尚未侦测')
-Probe_Tab:AddDivider()
-
-Probe_Tab:AddButton({
-    Text = '发送侦测包（发完整伤害 + 侦测）',
-    Func = function()
-        runDamageProbe()
-    end
-})
-
-Players.PlayerAdded:Connect(updateProbePlayers)
-Players.PlayerRemoving:Connect(updateProbePlayers)
-task.spawn(function()
-    task.wait(1)
-    updateProbePlayers()
-end)
 
 -- Combat Visual
 Toggles.FOVCircle = Vis_Tab:AddToggle('FOVCircle', { Text = '显示视野圈', Default = false })
@@ -21598,8 +21843,8 @@ do
     L:AddColorPicker('FOVFillColor3', { Default = Color3.fromRGB(255, 0, 0), Title = '填充颜色 3' })
 end
 
--- Crosshair (right side, next to combat tabs)
-local CrosshairBox = Tabs.Combat:AddRightTabbox()
+-- Crosshair (视觉页右侧：准星 / 命中标记 / 伤害数字)
+local CrosshairBox = Tabs.Visuals:AddRightTabbox()
 local CH_Tab = CrosshairBox:AddTab('准星')
 CH_Tab:AddDivider()
 Toggles.CustomCrosshair = CH_Tab:AddToggle('CustomCrosshair', { Text = '自定义准星', Default = false })
@@ -21676,6 +21921,475 @@ do
     L:AddColorPicker('ArrestAuraFillColor2', { Default = Color3.fromRGB(255, 100, 0), Title = '填充颜色 2' })
     L:AddColorPicker('ArrestAuraFillColor3', { Default = Color3.fromRGB(255, 200, 0), Title = '填充颜色 3' })
 end
+
+-- ===== 自动抓捕（搬自「面包监狱人生」的自动擒拿，改名自动抓捕） =====
+local CAP_Tab = ArrestBox:AddTab('自动抓捕')
+
+Toggles.AutoCapture = CAP_Tab:AddToggle('AutoCapture', {
+    Text = '自动抓捕',
+    Default = false,
+    Tooltip = '独立功能 目标进入抓捕距离后：自动切电击枪电倒 → 切手铐上铐 → 切回指定武器'
+})
+Toggles.AutoCapture:AddKeyPicker('AutoCaptureBind', {
+    Default = 'None', SyncToggleState = false, Modes = { 'Toggle', 'Hold', 'Always' }, Text = '自动抓捕'
+})
+CAP_Tab:AddDivider()
+
+Options.AutoCaptureReturnGun = WXDrop(CAP_Tab, 'AutoCaptureReturnGun', {
+    Text = '切回武器',
+    Values = { '自动选择' },
+    Default = 1,
+    Multi = false,
+    Tooltip = '铐上之后自动切回这把枪 列表取自当前背包里的全部枪 选中的枪找不到时回退第一把可用主武器'
+})
+
+Options.AutoCaptureTargets = WXDrop(CAP_Tab, 'AutoCaptureTargets', {
+    Text = '抓捕目标',
+    Values = { '普通囚犯', '危险囚犯', '越界囚犯', '罪犯' },
+    Default = { '危险囚犯', '越界囚犯', '罪犯' },
+    Multi = true,
+    Tooltip = '勾选哪种就抓捕哪种：普通囚犯 / 危险囚犯 / 越界囚犯 / 罪犯'
+})
+
+Options.AutoCaptureTaserAct = WXDrop(CAP_Tab, 'AutoCaptureTaserAct', {
+    Text = '电击枪行为',
+    Values = { '自动电击', '只切枪', '关闭' },
+    Default = 1,
+    Multi = false,
+    Tooltip = '自动电击=切枪并直接发包电击；只切枪=只装备电击枪不发射；关闭=跳过电击阶段'
+})
+
+Options.AutoCaptureCuffAct = WXDrop(CAP_Tab, 'AutoCaptureCuffAct', {
+    Text = '手铐行为',
+    Values = { '自动上铐', '只切手铐', '关闭' },
+    Default = 1,
+    Multi = false,
+    Tooltip = '自动上铐=切手铐并远程 InvokeServer(目标,1) 尝试上铐；只切手铐=只装备不调用；关闭=跳过上铐'
+})
+
+Options.AutoCaptureRange = CAP_Tab:AddSlider('AutoCaptureRange', {
+    Text = '抓捕距离',
+    Default = 52,
+    Min = 1,
+    Max = 57,
+    Rounding = 0,
+    Compact = false,
+    Tooltip = '目标进入多少格内开始自动抓捕 默认 52（电击枪 Range） 上限 57'
+})
+
+;(function()
+    -- 目标分类（与逮捕逻辑一致：普通囚犯 / 危险囚犯 / 越界囚犯 / 罪犯）
+    local function classifyTarget(player)
+        if player.Team == Teams.Criminals then
+            return '罪犯'
+        elseif player.Team == Teams.Inmates then
+            local char = player.Character
+            if char then
+                if char:GetAttribute('Hostile') then
+                    return '危险囚犯'
+                elseif char:GetAttribute('Trespassing') then
+                    return '越界囚犯'
+                end
+                return '普通囚犯'
+            end
+        end
+        return nil
+    end
+
+    local function findToolBy(pred)
+        local char = LP.Character
+        if char then
+            for _, c in ipairs(char:GetChildren()) do
+                if c:IsA('Tool') and pred(c) then return c end
+            end
+        end
+        local bp = LP:FindFirstChildOfClass('Backpack') or LP:FindFirstChild('Backpack')
+        if bp then
+            for _, c in ipairs(bp:GetChildren()) do
+                if c:IsA('Tool') and pred(c) then return c end
+            end
+        end
+        return nil
+    end
+
+    local function isTaserTool(t)
+        if t:GetAttribute('Behavior') == 'Taser' then return true end
+        return string.find(string.lower(t.Name), 'taser', 1, true) ~= nil
+    end
+
+    local function isCuffTool(t)
+        return string.find(string.lower(t.Name), 'cuff', 1, true) ~= nil
+    end
+
+    local function isDamageGun(t)
+        return t:GetAttribute('ToolType') == 'Gun'
+            and t:GetAttribute('Behavior') ~= 'Taser'
+            and type(t:GetAttribute('Damage')) == 'number'
+    end
+
+    local function equipTool(tool)
+        local char = LP.Character
+        local hum = char and char:FindFirstChildOfClass('Humanoid')
+        if not (char and hum and tool) then return false end
+        if tool.Parent == char then return true end
+        local ok = pcall(function() hum:EquipTool(tool) end)
+        if not ok then
+            pcall(function() tool.Parent = char end)
+        end
+        local t0 = os.clock()
+        while os.clock() - t0 < 1.5 do
+            if tool.Parent == char then
+                task.wait(0.08)
+                return true
+            end
+            task.wait(0.03)
+        end
+        return tool.Parent == char
+    end
+
+    local function getOrigin()
+        local char = LP.Character
+        if not char then return nil, nil end
+        local hum = char:FindFirstChildOfClass('Humanoid')
+        if not hum or hum.Health <= 0 then return nil, nil end
+        local head = char:FindFirstChild('Head')
+        if head and head:IsA('BasePart') then return head.Position, char end
+        local root = char:FindFirstChild('HumanoidRootPart')
+        if root and root:IsA('BasePart') then return root.Position, char end
+        return nil, nil
+    end
+
+    local function getAimPart(char)
+        for _, n in ipairs({ 'Torso', 'UpperTorso', 'LowerTorso', 'HumanoidRootPart' }) do
+            local p = char:FindFirstChild(n)
+            if p and p:IsA('BasePart') then return p end
+        end
+        local head = char:FindFirstChild('Head')
+        if head and head:IsA('BasePart') then return head end
+        return char:FindFirstChild('HumanoidRootPart')
+    end
+
+    -- 视线检测（默认开启，忠实搬自面包脚本的穿墙检查）
+    local captureRayParams = RaycastParams.new()
+    captureRayParams.FilterType = Enum.RaycastFilterType.Exclude
+    captureRayParams.IgnoreWater = true
+
+    local function playerFromPart(inst)
+        local cur = inst
+        local depth = 0
+        while cur and cur ~= Workspace and depth < 12 do
+            if cur:IsA('Model') then
+                local pl = Players:GetPlayerFromCharacter(cur)
+                if pl then return pl, cur end
+            end
+            cur = cur.Parent
+            depth += 1
+        end
+        return nil, nil
+    end
+
+    local function checkLOS(origin, ownChar, player, targetChar, part)
+        pcall(function() captureRayParams.FilterDescendantsInstances = { ownChar } end)
+        local d = part.Position - origin
+        local dist = d.Magnitude
+        if dist < 1e-3 then return nil end
+        local ok, res = pcall(function()
+            return Workspace:Raycast(origin, d.Unit * (dist + 2), captureRayParams)
+        end)
+        if not ok or not res or not res.Instance then return nil end
+        local pl, m = playerFromPart(res.Instance)
+        if pl == player and m == targetChar then return res end
+        return nil
+    end
+
+    local function collectTargets(origin, ownChar, maxRange, sel)
+        local list = {}
+        if not sel then return list end
+        for _, pl in ipairs(Players:GetPlayers()) do
+            if pl ~= LP and pl.Team ~= LP.Team then
+                local char = pl.Character
+                if char then
+                    local hum = char:FindFirstChildOfClass('Humanoid')
+                    if hum and hum.Health > 0 and not char:FindFirstChildOfClass('ForceField') then
+                        local ttype = classifyTarget(pl)
+                        if ttype and sel[ttype] == true then
+                            local part = getAimPart(char)
+                            if part then
+                                local dist = (part.Position - origin).Magnitude
+                                if dist <= maxRange then
+                                    local pass = checkLOS(origin, ownChar, pl, char, part) ~= nil
+                                    if pass then
+                                        list[#list + 1] = { player = pl, char = char, part = part, dist = dist }
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return list
+    end
+
+    local function pickTarget(list)
+        if #list == 0 then return nil end
+        local best = list[1]
+        for i = 2, #list do
+            if list[i].dist < best.dist then best = list[i] end
+        end
+        return best
+    end
+
+    local function toolAmmo(tool)
+        local a = tonumber(tool:GetAttribute('Local_CurrentAmmo'))
+        if a == nil then a = tonumber(tool:GetAttribute('CurrentAmmo')) or 0 end
+        return a
+    end
+
+    local function fireTaserShot(tool, target)
+        local origin = getOrigin()
+        if not origin then return false end
+        local part = target.part or getAimPart(target.char)
+        if not (part and part.Position) then return false end
+        local srvAmmo = tonumber(tool:GetAttribute('CurrentAmmo'))
+        if srvAmmo ~= nil and srvAmmo <= 0 then
+            pcall(function() FuncReload:InvokeServer() end)
+            return false
+        end
+        local before = toolAmmo(tool)
+        if before <= 0 then
+            pcall(function() FuncReload:InvokeServer() end)
+            return false
+        end
+        local after = before - 1
+        local okSend = pcall(function()
+            tool:SetAttribute('Local_IsShooting', true)
+            ShootEvent:FireServer({ { origin, part.Position, part } })
+            tool:SetAttribute('Local_CurrentAmmo', after)
+            tool:SetAttribute('Local_IsShooting', false)
+        end)
+        return okSend
+    end
+
+    local function rootPartOf(playerObj)
+        local char = playerObj and playerObj.Character
+        if not char then return nil, nil end
+        local hrp = char:FindFirstChild('HumanoidRootPart')
+        if hrp and hrp:IsA('BasePart') then return hrp, char end
+        local head = char:FindFirstChild('Head')
+        if head and head:IsA('BasePart') then return head, char end
+        return nil, char
+    end
+
+    local function gapToTarget(targetPlayer)
+        local myRoot = rootPartOf(LP)
+        local tRoot = rootPartOf(targetPlayer)
+        if myRoot and tRoot then return (myRoot.Position - tRoot.Position).Magnitude end
+        return math.huge
+    end
+
+    local function teleportBeside(targetPlayer)
+        local myRoot = rootPartOf(LP)
+        local tRoot = rootPartOf(targetPlayer)
+        if not (myRoot and tRoot) then return false end
+        local ok = pcall(function() myRoot.CFrame = tRoot.CFrame * CFrame.new(0, 0, 2.2) end)
+        if not ok then
+            pcall(function() myRoot.Position = tRoot.Position + Vector3.new(2, 0, 0) end)
+        end
+        return true
+    end
+
+    local function scanGunNames()
+        local seen, list = {}, {}
+        local function scan(container)
+            if not container then return end
+            for _, c in ipairs(container:GetChildren()) do
+                if c:IsA('Tool') and c:GetAttribute('ToolType') == 'Gun' and c:GetAttribute('Behavior') ~= 'Taser' then
+                    if not seen[c.Name] then
+                        seen[c.Name] = true
+                        list[#list + 1] = c.Name
+                    end
+                end
+            end
+        end
+        scan(LP.Character)
+        scan(LP:FindFirstChildOfClass('Backpack') or LP:FindFirstChild('Backpack'))
+        table.sort(list)
+        if #list == 0 then list[1] = '自动选择' end
+        return list
+    end
+
+    local ArrestRemote = nil
+    pcall(function()
+        local remotes = ReplicatedStorage:WaitForChild('Remotes', 10)
+        ArrestRemote = remotes and remotes:WaitForChild('ArrestPlayer', 10)
+    end)
+    local CUFF_RANGE = 7.0
+
+    local captureGen = 0
+    local capSkip = {}
+
+    local function stopCapture()
+        captureGen += 1
+    end
+
+    local function startCaptureLoop()
+        captureGen += 1
+        local myGen = captureGen
+        task.spawn(function()
+            while captureGen == myGen and Toggles.AutoCapture and Toggles.AutoCapture.Value do
+                local origin, ownChar = getOrigin()
+                if not origin then
+                    task.wait(0.1)
+                    continue
+                end
+
+                local range = tonumber(Options.AutoCaptureRange and Options.AutoCaptureRange.Value) or 52
+                if range < 1 then range = 1 elseif range > 57 then range = 57 end
+
+                local sel = (Options.AutoCaptureTargets and Options.AutoCaptureTargets.Value) or {}
+                local list = collectTargets(origin, ownChar, range, sel)
+
+                -- 已上铐目标 30 秒内跳过
+                local nowSkip = os.clock()
+                local filtered = {}
+                for _, item in ipairs(list) do
+                    local rec = capSkip[item.player]
+                    if not (rec and rec.char == item.char and nowSkip < rec.expire) then
+                        filtered[#filtered + 1] = item
+                    end
+                end
+                list = filtered
+
+                local t = pickTarget(list)
+                if not t then
+                    task.wait(0.08)
+                    continue
+                end
+
+                local targetPlayer = t.player
+
+                -- 电击阶段
+                local taserAct = (Options.AutoCaptureTaserAct and Options.AutoCaptureTaserAct.Value) or '自动电击'
+                local tased = false
+                if taserAct ~= '关闭' then
+                    local taser = findToolBy(isTaserTool)
+                    if taser and equipTool(taser) then
+                        if taserAct == '只切枪' then
+                            local ch = targetPlayer.Character
+                            local tw0 = os.clock()
+                            while captureGen == myGen and (os.clock() - tw0) < 8 do
+                                if not (ch and ch.Parent) or not targetPlayer.Character then break end
+                                local h = ch:FindFirstChildOfClass('Humanoid')
+                                if not h or h.Health <= 0 then break end
+                                if ch:GetAttribute('Tased') == true then
+                                    tased = true
+                                    break
+                                end
+                                task.wait(0.05)
+                            end
+                        else
+                            local chPre = targetPlayer.Character
+                            if chPre and chPre:GetAttribute('Tased') == true then tased = true end
+                            for _ = 1, 2 do
+                                if tased or captureGen ~= myGen then break end
+                                local ch = targetPlayer.Character
+                                local hum = ch and ch:FindFirstChildOfClass('Humanoid')
+                                if not (ch and ch.Parent and hum and hum.Health > 0) then break end
+                                if ch:GetAttribute('Tased') == true then
+                                    tased = true
+                                    break
+                                end
+                                fireTaserShot(taser, t)
+                                local tw = os.clock()
+                                while captureGen == myGen and (os.clock() - tw) < 0.5 do
+                                    if ch:GetAttribute('Tased') == true then
+                                        tased = true
+                                        break
+                                    end
+                                    task.wait(0.04)
+                                end
+                                if tased then break end
+                            end
+                        end
+                    end
+                end
+
+                -- 靠近目标
+                if tased and captureGen == myGen then
+                    for _ = 1, 2 do
+                        if gapToTarget(targetPlayer) <= CUFF_RANGE then break end
+                        if not teleportBeside(targetPlayer) then break end
+                        task.wait(0.08)
+                    end
+                end
+
+                -- 上铐阶段
+                local cuffAct = (Options.AutoCaptureCuffAct and Options.AutoCaptureCuffAct.Value) or '自动上铐'
+                local cuffed = false
+                if captureGen == myGen and cuffAct ~= '关闭' then
+                    local cuff = findToolBy(isCuffTool)
+                    if cuff then
+                        if cuffAct == '只切手铐' then
+                            equipTool(cuff)
+                            task.wait(0.6)
+                            continue
+                        else
+                            local gapNow = gapToTarget(targetPlayer)
+                            if gapNow > CUFF_RANGE then
+                                task.wait(0.3)
+                            elseif not equipTool(cuff) then
+                                task.wait(0.3)
+                            elseif ArrestRemote then
+                                local okCall, res = pcall(function()
+                                    return ArrestRemote:InvokeServer(targetPlayer, 1)
+                                end)
+                                if okCall and res then
+                                    cuffed = true
+                                else
+                                    task.wait(0.5)
+                                end
+                            end
+                        end
+                    end
+                elseif captureGen == myGen then
+                    task.wait(0.4)
+                end
+
+                -- 切回武器
+                if cuffed and captureGen == myGen then
+                    capSkip[targetPlayer] = { char = targetPlayer.Character, expire = os.clock() + 30 }
+                    local wantGun = (Options.AutoCaptureReturnGun and Options.AutoCaptureReturnGun.Value) or '自动选择'
+                    local gun = nil
+                    if wantGun ~= '自动选择' then
+                        gun = findToolBy(function(c) return c.Name == wantGun and isDamageGun(c) end)
+                    end
+                    if not gun then gun = findToolBy(isDamageGun) end
+                    if gun then equipTool(gun) end
+                end
+
+                task.wait(0.1)
+            end
+        end)
+    end
+
+    Toggles.AutoCapture:OnChanged(function(Value)
+        if Value then
+            local names = scanGunNames()
+            if #names > 0 and names[1] ~= '自动选择' then
+                pcall(function() Options.AutoCaptureReturnGun:SetValues(names) end)
+            end
+            capSkip = {}
+            startCaptureLoop()
+        else
+            stopCapture()
+        end
+    end)
+
+    Library:OnUnload(function()
+        stopCapture()
+    end)
+end)()
 
 -- Void Aura Tab (HvH Edition)
 local Void_Tab = ArrestBox:AddTab('虚空光环')
@@ -21812,15 +22526,12 @@ Toggles.VoidAntiTargetLock = VoidDep:AddToggle('VoidAntiTargetLock', {
 -- Left Column 1: Player & Target ESP
 local PlayersBox = Tabs.Visuals:AddLeftTabbox()
 local ESP_Tab = PlayersBox:AddTab('透视')
-local TargetESP_Tab = PlayersBox:AddTab('目标透视')
+local TargetESP_Tab = PlayersBox:AddTab('目标显示')
 
 -- Left Column 2: Self & Character Models
 local ModelBox = Tabs.Visuals:AddLeftTabbox()
 local Chinahat_Tab = ModelBox:AddTab('头顶帽子')
 local Viewmodel_Tab = ModelBox:AddTab('视角模型')
--- 【修复】原脚本里 Paint_Tab 从头到尾没有被创建过（是 nil），
--- 下面「上色」一节的 Paint_Tab:AddToggle 会直接抛 attempt to index nil，
--- 导致整段脚本中断、后面的功能全部加载不出来。这里补上这个 Tab。
 local Paint_Tab = ModelBox:AddTab('上色')
 
 -- Right Column 1: World & Visual Effects
@@ -21835,8 +22546,857 @@ local TargetHUD_Tab = HUDBox:AddTab('目标信息面板')
 local Killfeed_Tab = HUDBox:AddTab('击杀提示')
 
 
+local Aura_Tab = EffectsBox:AddTab('人物光环')
 
--- --- 上色 ---
+Toggles.Aura = Aura_Tab:AddToggle('Aura', {
+    Text = '人物光环',
+    Default = false,
+    Tooltip = '角色光环特效：目标进入身体范围后自动附着粒子，可多选光环类型叠加、自定义颜色'
+})
+Toggles.Aura:AddKeyPicker('AuraBind', {
+    Default = 'None', SyncToggleState = false, Modes = { 'Toggle', 'Hold', 'Always' }, Text = '人物光环'
+})
+Aura_Tab:AddDivider()
+
+Aura_Tab:AddLabel('光环颜色'):AddColorPicker('AuraColor', {
+    Default = Color3.fromRGB(255, 255, 255), Title = '光环颜色'
+})
+
+local AURA_TYPES = {
+    'celestial', 'flame', 'angel', 'wind', 'starlight', 'ribbon', 'blackhole', 'twilight',
+    'whirl', 'void', 'wire', 'zen', 'quake', 'sphere', 'spiral', 'tornado',
+    'genesis', 'bubble', 'moon', 'mist', 'aurora',
+    'hearts', 'glowing', 'heavenly', 'triangles', 'orbs'
+}
+local AURA_PRESET_SET = {}
+for _, v in next, AURA_TYPES do AURA_PRESET_SET[v] = true end
+
+-- 下拉显示中文，内部值仍使用粒子库对应的英文预设名（译名取自原脚本）
+local AURA_LABELS = {
+    ['celestial'] = '星界',
+    ['flame'] = '火焰',
+    ['angel'] = '天使',
+    ['wind'] = '风',
+    ['starlight'] = '星光',
+    ['ribbon'] = '丝带',
+    ['blackhole'] = '黑洞',
+    ['twilight'] = '暮光',
+    ['whirl'] = '漩涡',
+    ['void'] = '虚空',
+    ['wire'] = '电线',
+    ['zen'] = '禅',
+    ['quake'] = '地震',
+    ['sphere'] = '球体',
+    ['spiral'] = '螺旋',
+    ['tornado'] = '龙卷风',
+    ['genesis'] = '创世',
+    ['bubble'] = '气泡',
+    ['moon'] = '月亮',
+    ['mist'] = '薄雾',
+    ['aurora'] = '极光',
+    ['hearts'] = '爱心',
+    ['glowing'] = '光辉',
+    ['heavenly'] = '天界',
+    ['triangles'] = '三角',
+    ['orbs'] = '光球',
+}
+
+Options.AuraType = WXDrop(Aura_Tab, 'AuraType', {
+    Text = '光环类型',
+    Values = AURA_LABELS,
+    Default = 'angel',
+    Multi = true,
+    Tooltip = '可多选叠加；默认「天使」，共 26 种光环预设'
+})
+
+Aura_Tab:AddButton('重新应用光环', function()
+    if not (Toggles.Aura and Toggles.Aura.Value) then
+        Library:Notify('[光环] 请先开启「光环」开关', 4)
+        return
+    end
+    Aura:Apply()
+    Library:Notify('[光环] 已重新应用，附着对象数：' .. tostring(#Aura.particles), 5)
+end)
+
+local Data = [==[
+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
+ZWFkIJgBAFMAkEJsYWNraG9sZYkAsXF1YXNhcgIAAAB1GgEGxAAArwBAcmluZw0BQFR3aWwQAfAJFAAAAGZsb2F0aW5nX2Zsb3dlcl9sZWZ0nAICDwAQMUsA
+IDJhBgASMQYAEWMMABBiBgASMgYAH2MvAAgCIwARMSkAAjsADS8AAh0AAykAAWQAA3AAAy8AAA8BBscAD2wADwE3AANVAA1sAA9gAAAAygADLwAcYl4AArgA
+AQYAAykAAV4AA6EAEGGOAWBTcGhlcmVnAhBzuwMaYq8ADw4ACQAvAB9hIQAJChwAAC8AD14A/wgPSQFLD3gBHA8vABgAtQMCawMLfAICbwMCagIJfAIBjgId
+MasCAZkCA2MDAyMAAdoCA/ICDF4AASMAA3UDAjsAAykAADUADqQDASMAA4cACDsAAzUAC14AAykAAjUAAS8AAo0AAl4AHzEvAAkDKQACNQADXgAfFacEABBy
+wAQAPQFqYm90dG9tKwMLYAACSwEOHAECjwAN7QACFwACiQACOwACKAEE1gAPXgArAlIACI0AAlgABHYADF4AAQoBAx0AAhABAVcBBEEAABYED1ABCQK7AALN
+AARGAA9QAQFac21hbGxQAQJaAU9iZWFtZQACAZkAClkAAjwCAAYADyYBBAOCAAE7AAOaAAHOAA+EAQoIKQAEZAALJgEIIwADgQACLAEBBgANVQECIwAPjQAF
+DqACAbAAA3IBAbAAA4cAA14ABjcBAGUHADEBAAMBETAeACowZ5sCAGIIVVdoaXJsCQAANABKVm9pZCgAABYATldpcmUWADFDb3JqCDZmb2d5AAYKAABYAFVR
+dWFrZQkAABwAAqYGAFUAIm1hswhqU3BpcmFsXwAAKgBgR3JvdW5kYAFhVG9ybmFkYgoBUQAAFABrR2VuZXNpHwkANwB1QnViYmxlDAoAUSBTcGVjgglQTW9v
+bg6dCjZ1cmHIBwCLADFNaXOpClBhc2RzZBEAE2PbADBhc2RUAGBBdXJvcmEKAAKVAACtAACeCRAgbgcBJwkGUAAA1wgBHAA4RW5kDAAAowehQmFzZSBTd2ly
+bGUBAScAD0MAAABfAAZRAA8OAEpQaG1lbnRQUk9QMwAAAK4KAAAAAAAA8AcAAAAADQAAAFNvdXJjZUFzc2V0SWQbFgAPAgD///////////83HwEBAP87UAEB
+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
+dXJhHQCQY2VsZXN0aWFsdgBQZmxhbWUJAFBhbmdlbC8AQHdpbmQnAJBzdGFybGlnaHRyAGByaWJib24XAJBibGFja2hvbGV0ADF0d2kjAABBAEF3aGlyQQBC
+dm9pZEkAkHJlAwAAAHplbiAAQXF1YWu+AFNzcGhlcgoAQGlyYWzpAHB0b3JuYWRvCwBwZ2VuZXNpc3YAYGJ1YmJsZUwAQW1vb24IACFpc5AAQmF1cm/OAJBw
+YXJ0aWNsZXNQUk9QRQAAABYBAAAAAAAA/wgCAAAADQAAAFNvdXJjZUFzc2V0SWQbAAEAQR+sVQAMHwogAAwfvSAADB9gIAAMFuEgAB8BAQABsKQBAQEBAQEB
+AQEBUFJPUBgAAACNAAAAAAAAAO8CAAAABAAAAFRhZ3MBAAEAZ1AAAAAAAFBST1ApAAAAdAEAAAAAAAD/DgMAAAATAAAAQXR0cmlidXRlc1NlcmlhbGl6ZQEA
+AQD/QFAAAAAAAFBST1AjAAAAxQIAAAAAAAD/BwMAAAAMAAAAQ2FwYWJpbGl0aWVzIQABAP//mVAAAAAAAFBST1AoAAAAcgAAAAAAAAD/DgMAAAATAAAARGVm
+aW5lc0NhcGFiaWxpdGllcwIAAQA9UAAAAAAAUFJPUCMAAABuAQAAAAAAAP8IAwAAAA0AAABMZXZlbE9mRGV0YWlsEgABAP9AUAAAAAAAUFJPUCwAAAB2BAAA
+AAAAAP8KAwAAAA8AAABNb2RlbE1lc2hDRnJhbWUQAgEAQh8AAQD////yUAAAAAAAUFJPUCMAAABuAQAAAAAAAP8IAwAAAA0AAABNb2RlbE1lc2hEYXRhHAAB
+AP9AUAAAAAAAUFJPUCUAAAAeBAAAAAAAAP8IAwAAAA0AAABNb2RlbE1lc2hTaXplDgABAP////JQAAAAAABQUk9QKAAAAHMBAAAAAAAA8AcDAAAAEgAAAE1v
+ZGVsU3RyZWFtaW5nDgAAFgAPAgD/PlAAAAAAAFBST1BcAAAAeAQAAAAAAAD0HgMAAAAEAAAATmFtZQEFAAAATW9kZWwMAAAAU2VsZiBFZmZlY3RzCwAAAEhp
+dA8AtA8AAABXZWF0aGVyEwAQCDIAv2t5Ym94ZXMAAAAAQgD/////DFBzAAAAAFBST1AoAAAAcgAAAAAAAAD/DgMAAAATAAAATmVlZHNQaXZvdE1pZ3JhdGlv
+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
+OkxlZyEAP0xlZ1gAJA1IAAxpAA/EAAEPFAAVBN4ACmUAOkFyba0ACXMADf0AD4QABAk1AA8kAAQKeAAPJQEWDFsACkcADb8AFAmsAR8gPwEABAMBDzMBAQlo
+AA34AA1oAA9LAAkPXwABDxQA/wbwCQgAAABTdW4gUmF5cwcAAABUb3JuYWRvBRcAQHRhcnNoAeBEb3RzBgAAAEJsYWRlczIAgEVtaXNzaW9uFgBgUGxhc21h
+KABAUmluZwgAQUF1cmEaAEJldGFsVgBgaHVuZGVyFQBgUmlwcGxlJwBAV2luZBIA8AlQb3J0YWwOAAAARmlsbGVkICBDaXJjbGVLAhBM9wNAbmluZykAYFNw
+aXJhbKYAcEN5Y2xvbmWLAPAPQ29uZmV0dGkLAAAARWxlY3RyaWNpdHkDAAAAWmFwUFJPUFoAAAAkBAAAAAAAAP8GBAAAAAsAAABQaXZvdE9mZnNldBACAQA8
+HwABAP85E4FMAQQIAAUKAAYRAA8CABoTIC4ABAgABQoABhEADwIAahMBfgAECAAFCgAGEQAPAgD/SlAAAAAAAFBST1AiAAAAVAEAAAAAAADwBAQAAAALAAAA
+UmVmbGVjdGFuY2UTAA8CAP8mUAAAAAAAUFJPUH8AAABUAQAAAAAAAPAMBAAAAAsAAABSaWdodFBhcmFtQQR+fn4AAAB+AQADBgAADgABAwAAAgAAHwACBAAQ
+ABoAACsAAQYAAAIAADQADQIAABkADwIAiTIBAQEGADABAQAFAAIOAAEDAAACAAARAAIEABAAGgAAKwABBgAAAgABLwAHAgBQAQEBAQFQUk9QUQAAAFQBAAAA
+AAAA8AwEAAAACwAAAFJpZ2h0UGFyYW1CBH5+fgAAAH4BAAMGAAAOAAEDAAACAAAfAAIEABAAGgAAKwABBgAAAgAANAANAgAAGQAPAgDUUAAAAAAAUFJPUD4A
+AABVAQAAAAAAAP8HBAAAAAwAAABSaWdodFN1cmZhY2USAAEA4REC9QACBgABAgADCwABBwABBQAABwADCQAPAgAGUAAAAAAAUFJPUCcAAABaAQAAAAAAAP8M
+BAAAABEAAABSaWdodFN1cmZhY2VJbnB1dBIAAQD/KFAAAAAAAFBST1AiAAAAVQEAAAAAAAD/BwQAAAAMAAAAUm9vdFByaW9yaXR5AwABAP8oUAAAAAAAUFJP
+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
+gH+BgYKCgGEAARIAABUAQH+Df4EhAEB/f3+AKwAhf4IGADSBgYEIACGBgSoAASMACQIA8QaCgn+EhICCgoB/f4F/gIGBgH+AgoFBACCCAAEAMEBAgAcADwIA
+A07PAACAHwDyCehAM0AAmZlmQAUeQDweHh5AQAAeHpmAmQEAD0oAAw8CAAEIWgBAgACAgAQAYABAQEBAAAIAAM0AAAIAUwAAawBAiAAAMgAwgIBAFwAggAAW
+AIEAAABAwMDAwAoADgIAgEDgAJCQAEBAJwAgAIAIAGGA4EAAAOADAA8CAA0fXCEAAkD1ADMA/QDyAAAeuAB6uLi4AAAAuLiZAPwAH5kzAAIPAgAqHwc+ACoP
+AgAmHyg6AALyCcIANAAAmppmALhSAOJSUlIAAABSUpoAmgEADzMAAg8CACofbj4AKg4CAFAAAAAAAFBST1AoAAAA/QcAAAAAAAD/BwUAAAAMAAAAQ2FwYWJp
+bGl0aWVzIQABAP/////////WUAAAAAAAUFJPUIQDAAACLAAAAAAAAEAFAAAABACEQ29sb3IWAgABACaAPwQAAAIACBAAAAwALwAALAD/gnOGhQU/3dxcvAEA
+AgAsgD8UAAS4AQwYAA8sAP///9QA5AMGBAAAAgAIEAAADAAGIAQCEAAAFAAABAAAAgAACAAIBAAPLACnD/wE////5A/0A///2wyoBwoQAADEBw+8B6cCwAAA
+xAAABAAAAgAACAAIBAAP3AD/////////CkS3tjY/BAAAJAcANAcEEAAACAAAEgAEHBQAEAAEBAAAGAAPLAAJABwABgQAAAIACBAAAAwABlgAAhAAABQAAAQA
+AAIAAAgACAQADywA////EnnR0FA/oqEh5BcMFAAEyAMMGAAAbAMMFAAQAxcAsAAAAKqpKT+npqY+JAAAEQC5zczMPuDfXz+opydsAHXLyko/nJsbFAAPQAAt
+BKwADgIAAogACAIABCwAPePiYpgADBQADywATQ4CAA+wAAcCHAAAIAAABAAAAgAACAAIBAAGsAAMGAAKEAAANAAPLAD//////////////1ox+fh44AxA397e
+PnALAHgLDBQABGAMABwABgQAAAIACBAAAAwADywAI3WhoCA/ubi4kA0ATAAMFAAEhAAMGAAPLAAJQI2MDD8iAAYCACyAPxQABFgAcZWUFD/n5mYMAQIwACyA
+PxQABCwAABwABgQAAAIACBAAAAwABiwABHAAQIGAADwYAAQgAAgCABMEDQB4u7o6P8XERAgBED6oDnSBgIA9/v19zADDP+AA4DjmAOY6AIt/FAACdAAIAgAE
+rAB4hYSEPvHwcFQAHD8UAAQsAHmvri4/u7q6LAAMFAAELAAOAgAPhAAHABwAAIQAAAQAAA4AABAAAAQAABAAAAQAABIABFgAMcPCQoQBNfz7e9wADBQABCwA
+DgIAAFgACgIABCwARKWkpD5IAAIiACyAPxQABCwAAAIAQNHQUD0kAAAMAAQIAAgUAAQsADGPjg6wADXLyspAAwwUAAQsAAJIAABUAAAEAAACAAAIAAgEAAYs
+AHH5+Pg+2dhYXAAAGAAAKAAMFAAPWAAhDgIABGAABgIAD1gAGQS8ArHh4GA+2djYPZ+enggBM0Sim0ABAGAAAAQAAAIAIIA+bBE38fBw0AKVgD/t7Ow+6ejo
+FAAEgAB5vbw8Pv/+/pACDBQABCwAAEgABgQAAAIACBAAYIA/AAAAAFBST1AoAAAAGQEAAAAAAAD/DgUAAAATAAAARGVmaW5lc0NhcGFiaWxpdGllcwIAAQDk
+UAAAAAAAUFJPUPcAAAABBAAAAAAAAMAFAAAABAAAAERyYWcIAFAAAIGBggUADAIAABsAAgIAEn4HAEEAAACABgDhAACAg4KCggAAggAAAIEQAAAZAEF/gX9/
+CAAAEgAPAgASJn9/UgAAOgACAgAigIBIACMAggEAAhcADhAAJIGBHAAVgD8AEIABAHB/f4GCg4ODNAADAgABpgAPAgADTUAAAEABAA8rAAMCAgAQoC4AATgA
+IABAEgACfAAQYAsADwIAJAJCAAoCAABlAAACAAQWAAAMAAACAAgQAAQMAAQCAAD8ABCAKwA0EBAQFAAHtgEPAgAyHyhGADIPAgCkH/a4AKQDAgBQAAAAAABQ
+Uk9QVgAAAA4EAAAAAAAA/wwFAAAAEQAAAEVtaXNzaW9uRGlyZWN0aW9uEgABAP//5RAEAQBvAQEEBQUBAQAIAR0AEAIGABsEJgAAFAAPAgAzAIcABQIAD48A
+Cw8CADBQAQEBAQFQUk9QJQAAAA0BAAAAAAAA/wIFAAAABwAAAEVuYWJsZWQCAQEApB8AuAAcGwAxAFABAQEBAVBST1AoAAAAGQEAAAAAAAD/DgUAAAATAAAA
+RmxpcGJvb2tCbGVuZEZyYW1lcwIBAQDkUAEBAQEBUFJPUNkAAAACCAAAAAAAAP8PBQAAABEAAABGbGlwYm9va0ZyYW1lcmF0ZRcAAIA/BAA7IshBBAAToAQA
+EyAEAAwQAAQoAAQgAAQQAAQoAAwQAAQoAAQgAAQQAAQoAAQIAAwgAA/gAB0i8EEEAA84AB0PMAD/LiKgQNQBD0gB/y4PQAEtD4gBrW5AQQAAEEIIAAQCAA8g
+AS0igEAEACIAQQQAD1AALg+ABTwPkAB9BKgFBJgADxAADQQoAAwIAAw4AASoBQQIAAQwAAQABgQQAA8IAI0EsAAECAAPsAANDygAHWCIQQAAiEFQUk9QlgAA
+AGw6AAAAAAAA8jIFAAAAFAAAAEZsaXBib29rSW5jb21wYXRpYmxlATcAAABQYXJ0aWNsZSB0ZXh0dXJlIG11c3QgYmUgMTAyNCBieQgAg3RvIHVzZSBmRgAv
+cy47AP////////////////////////////////////////////////////////////////////////////82UG9va3MuUFJPUI4AAAALBAAAAAAAAP8JBQAA
+AA4AAABGbGlwYm9va0xheW91dBIAAQD//+uhAgAAAAMCAgICAwIAAAkAIAMCFQAAGAASAAkAAgYADwIAAAkZABADIQABBQAPAgAVGAEpAAJMAI8DAwACAAIC
+AnoADQCeAAAlAAE2ABABdgAjAgAGAGEDAQEDAwMOAAkCAABWAJAAAAIAAAAAAQJQUk9QcAAAAAkEAAAAAAAA/wcFAAAADAAAAEZsaXBib29rTW9kZRIAAQD/
+/+tPAQABAQADBSIBABsAAgYADwIAAAkZAAENAAEFAA8CACICOgAQAZAAQwEBAQMPAA5LAAIZAAErAAACAAcLAAEaABMBGQAOOwACIQBwAQAAAAABAFBST1Ap
+AAAACgQAAAAAAAD/CAUAAAANAAAARmxpcGJvb2tTaXplWAMAAQD//+UfAgEA5FACAgICAlBST1ApAAAACgQAAAAAAAD/CAUAAAANAAAARmxpcGJvb2tTaXpl
+WQMAAQD//+UfAgEA5FACAgICAlBST1A7AAAAGQEAAAAAAAD1DgUAAAATAAAARmxpcGJvb2tTdGFydFJhbmRvbQIAAQAdAQEABRsADwIAZR8BeQAmD74ADlAA
+AAABAFBST1C9AgAA+QcAAAAAAAD/BgUAAAAIAAAATGlmZXRpbWUXAAAAPwQAAyBAQAQAQM3MTD8EAAMkAEBAAACAMAADCAAiwD8QAAAUAAQEAABQABBAJAAP
+CAB0BJgADwgAFSIAQAQABDAABBAADAgABCAADAgABCgADxgABQQgAAQIABOgBAANMAADeAEMGAAMEAAESAARkAQAhJqZmT6amRk/CAAChAEggD8UAAgIAAQY
+AAAUAAIEAAC0AQAEAADUAQAEACKAPgQAANABAAQAABQACAQABTgAASgCACwCAgQABJAACCwAAAwAIiBABAAEIAAEEAAQwJwAQECamZm0AAA4Ag+AAQQCKAAG
+QAAEgAAPCAD/DgRwAQQoAQQQAAwIAAQgAATIAQIQADGamdkEAAQQAA8IABMA8AEALAAJCAAANAQABAAMGAAPEAAMDKgACBAABawAAzQCABwAALQABEgCACAA
+CBAAIABACAMwMzMzdAIBCAAAIAAIkAAMIAAMEAACMAAANAAIBABiAEDNzMw+BAAEMAUIIAAADAAAnAAABAAADAAOaAAEGAAPCAATAdQAED7kAwbEAABYAA8E
+AAkRoGgBAMwBCAQAAjQAE+DIBRDgdAQBWAAM+AAEEAACVAEAWAEPBAAFAOQAAGgBU5k/MzOzWAAAmAARAHQBAgwAABAACgQAc2ZmZj8zM5MwAAQIAQQkAAAQ
+AAJAAABkAQAMAAIEAAAgAAAMAAAIAAAEAAQoABGZKAAAtAAPCAABADQAABgAADwBACQAADwAAAgAM83MjIAAEIBAABA9CAAEBAAEEAAECAAAMAAABAAATAAC
+BAAAMAUAWAARTAgCAAwAAwQAA5wCBUwAAAQDBQQAAjAAAjQAAJQAADwBAgQABCQAAhAAAmwAAHgAApwBBiAABCgAAGAAACwAAIgAEIAEBgEEAIDNzMw9AACA
+P1BST1AIAQAACgQAAAAAAAD/DQUAAAANAAAATGlnaHRFbWlzc2lvbgR/f38AAH8BAAwPIgABlAB+AAB9fX5/fjwAEX4UAC9/f04ADg4CAAgzAAAMAABwACkA
+AJkAQQB/f31bAFF+f35+fgoAAgIAQ35+gH6EABAAjgARfgMAQH9/f30oAASfABIAAwACBwAAPgACZwAPAgAmhEwAAJmZmWYZQQBUMwAAAMwNAA8CAEEfmVUA
+DoCZAIAAmZkAmYsAA4wAAQsADwIAPxLM/QAFkwAAZwAP/QBuAJQAD/0AHC8BARwBIITMAACamppmmjsAFTRuAQ8CAEQFagAPAgAGACIAQJqaAJqLAAP6AQEL
+AA8CAABQAAAAAABQUk9QSAAAAAsEAAAAAAAA8Q0FAAAADgAAAExpZ2h0SW5mbHVlbmNlBAAAAH8AAQAdfwEAARcAAgIAAyQADwIApkJ+fn5+vQAPygCtDwIA
+//8tUAAAAAAAUFJPUEYAAAASAQAAAAAAAPAHBQAAAAwAAABMb2NrZWRUb1BhcnQCAQEAIAAABgAPAgAEDxwAAxMAAQAPIQAGDwIAeADCAACqACQAAbUAcAAA
+AAEAAAFQUk9Q2AQAAB4MAAAAAAAA/wkFAAAABAAAAE5hbWUBBwAAAHNwbGFzaHkLAAPwEAsAAABTbm93RW1pdHRlcgwAAABSYWluU3RyYWlnaHRNAOFTdGFy
+cwYAAABIZWFydAoAYERlYnJpcx0AFEwmAAEJAFABAAAAMgUAEDQFABAxBQAGCgABGQABFAABCgABGQAGCgABGQABFAABCgABGQABBQACFAAAvgB/T3V0bGlu
+ZQsAJAAUATFPcmK2AFBSaW5nMr8AUEdsb3cxCQABvwAAIwAiQmnjAFpGbGFtZS0AADYAEDF+AGFBbWJpZW4vAERXaW5nCAAWCBsAFzEMAAFpAAFFARIDYAAA
+HABAV2luZH0ACAwAEwkYABBTsAEIGQAPDAAVAWUARSBVcAoMAEBEb3du3wBQVHJhY2XEAQEJABAyCgBRRG90cyCcAACIABAyxQAACQAACAAAGwAACAAAUAAA
+CAAAGADDDwAAAFBhcnRpY2xlLQIAPAKwRWxlY3RyaWNpdHloAF9CZWFtcysAAA8TABMAbABEU3BpbggAAKcAb0NpcmNsZUAAEw8mACYAmQEwZm9ncAARZNsC
+AIIAQHJpbmfUAFBwdWxzZQkAABEAEzIrAAAQAE9jdXJ2mgBND9MAJg85AP//TwosA0BsZWFmPAYBEwNzb3V0c2lkZSoDGw0XABAyNwQBKAB0Z29lc3VwECAA
+sF90aGluX2JsYWNrXgNBc2hpbrMEASwAIDIOygYwb21lJQBgZyBjb29s5gQBHAABOQAAMwBVV2hpcmwJAACiAGBWb3J0ZXhyAFJNYWdpY00EBhkAAOcDMUZp
+cmcAYFR3aXJsMlUAAjUAQERhcmvtBQIOAAEzBQEjAAEvBhBzLQAAPgATTFoGAAgAAPEAN0ZvZwcAAykEEHPRBQB2AAEJAAF0BQEKAACrAAHwAADhBQBeBgBp
+BQBWAAAMAAAwAAJoBwCGAAIKAAGmBQCWBQAxAAAIAAAxAAAfAAeSBgA8AACDAAN8AAEiAQBUAEBhdXJhVAABEQAQMegAAEsBAg4AAIkAJ1dhCQDwCjIUAAAA
+R3JvdW5kIFJhZGlhbCBFZmZlY3RCAAKMAAiDAAgMAACPAAIiABcyCwAGOAAGCgAHHwAACwAgT3WCCBEzjAAxaW5kaQhRSW1wYWOGCADXAAETAAEJAAGPAQIx
+AAY7ABAyQQeBU2hvY2t3YXYnCHBCdWJibGVzIwADCwAAGgESQXoBQVNtb2vYBTJQb3d8BjFNaXPVBwBjAABMAIFQdWxzYXRpb0MHASoBAJ0AAQkAAFIBE3Mf
+BwAIAABYACFmbwsIIk1hugYQQsoCECAyAPAMUGFpbnQRAAAASWNlIE90aGVyIFRleHR1cmUVqgfwAHBpbm55IFdhdGVyaXNoIJcBEGcWAwAuAABYAgQtAAA6
+AQBdAAK2BwG/AAATAAJtAQDRAQETAFAgUGFychgAAVEAECCWAwIiAAFMAAHSCEFGb2cgxwIACQABNgGBRnJhZ21lbnQfAFBQYXBlctMBMFJpc20DAc0IAwwA
+FzIYABEzZgBVaW5kIDEKAAH0AQHBCAgLABIxggMnaW46CA8PADQA3AFwQ2hhcmdlZGsBX1NwYXJrbgBHC1oAAHIAEEbdAwsYAA8PADgPyAcAD14AJFBpdHRl
+clBST1CbAAAACAQAAAAAAAD/BgUAAAALAAAAT3JpZW50YXRpb24SAAEA///lXwICAgAB+wILEAMhAEADAwADAQAQAhAAATAAIAICBwAEPABwAwMDAAACAB8A
+BCsADwIAEU4AAAMCKAAAWQAASAABVQABBwADAgAZABwAIgMDhAAALQAABAAAEgAAIQABhwABoQACEAAAHABAAAIDAMMAAFAAkAAAAAAAAAIAAFBST1C9AQAA
+AQQAAAAAAADgBQAAAAQAAABSYXRlBIcBALCDg4aAgISEhISDgwYABQIAEIMBAHCBgoB/hIaBAQDwGoODg4GFhYOFhYWFgoGCgoOBgYOCgISDgoSEhICAg4SE
+goCCg4OEgIOELQAPAgAOkoOAg4CDg4OEflkAQIGBgn9WAHCCgoZ/f4J/RADwA4KDgoSCgYOBg4SChISCgoKBhAcAEIQUABB8jAAwgoWFEgAQgUcAwIKEgYGC
+gIGBgYSDhLcAIIODMQBigYKCgoCDEgDxFIKGgIODgoCAg4GCgYODgoiEgfT09PQsQEAsAABABEAEQEBABwAACQAwBEAYDwDAQECAAABA9MDAQAAADgDwFpCQ
+QJCQkJBAAEBA4AAA4EAAqEDgqKioAABAqKhAgEBAkOAAQOApAA8CAA5A4ADgADAA8AJmQEDgkABAgIDgAEDA4EDg4I0AAWwAQkBAQJAGAEDgkJCADgAhoKCC
+AIDAQJlAQEDA4IoAYZBAAMBAQHQAgACAQEDgLJAsGQBR4JDg4OCzAAE5AABpABAsVQAAJAABAgBP9EBAAAEAbx9mgwAhH5k1ACEPAgCAD/0AIh+ayQAsUAAA
+AAAAUFJPUIwCAAD5BwAAAAAAAP8DBQAAAAgAAABSb3RTcGVlZBcAAQAGZqDAAACgQB8A5kjCAABIQgAAIMIAACBCGAAMAgBmyMIAAMhCMAAPEAAFBBgADAgA
+BGgABBgADxAADQQoAAQIAAwwAG/wwQAA8EEIABeitMMAALRDAABwQsgADAIABGgA5nDBAABwQQAAyMMAAMhDCAAPAgAFBDgBZhbEAAAWRJAADwIABQAkAC9h
+RB4ABQYCAATgAA8CAAUE0AAMAgAPGAAFAAIAAPwADwIAAQQYAAgIAAAsAQgEACI0RAQAAAIACCgA16DBAACgQQAAlsIAAJYQAAQCAAQgAQA8AgAEAAQCAAAM
+AAAEAAQCAARsAA8CAP8WZkjDAABIQy4BBBAABHABBAIABBgADAIAbvrDAAD6QyAABDAAExYEAAQQABCWEAAXRAgAEsMMACI0QgQAIhbDMAAEgAAEMAAEGAAE
+MAAEGAAAvAAABAAMAgAAQADih0MAADTDAAA0QwAAIEFgAgAMABe08AAEEAAEuAMEAgAAnAIABAAPAgAVAFQAAAQAIiDBbAAE+AMF2AJWxAAAlkQYAAC0AAEY
+BBJCzAAANAUABAAPAgAtL3DCuAADAIgBADQBBIgBBAIAEK9wARbDCAAPAgAtZgzDAAAMQwgAAIgBANgABBgABIgBBCgBABAAAQQAAzgBARgAHsGGAAEYABZB
+wAUEoAQE0AUMAgAEMAAEiAUEiABsyMEAAMhBLgAGAgAAJAEAXAUEoAEE4AIECAAEAgAi8EIEAASIAAwCAAQAAgwCAGZIxAAASESIAQBoAAAEAADEBAAEAA8C
+AA0E2AAEAgAE0AEAPAAABAAEAgAADAAIBAAAAAIABAANAgBQAAAAAABQUk9QrAEAAPkHAAAAAAAA/wYFAAAACAAAAFJvdGF0aW9uFwAANEMEAAMAAgAgtEMG
+AAICACI0wygAovDBAADwQQAAtMMgAA8IAI0AAgAEyAAPCAAVBAIADDAABAIAABgABPgAAAIAABAAAAIACAgAKnDBBAAAAgAIIAAAAgAEEAAAAgAEUAAPCAAe
+FkNIAABQACu0QgQAA6gBDAIABGgADwIAAQFIAAM4ACIQwhAAAAIAABgAAAIADwgACQhYAAgoABC0SAAABAADWAANEAAEGAAPCAAMDwIA/xYEiAEPCAAdBAIA
+DzgAHQQwAAACAAj4AQACAAQQAAQCAAQQAA8IABUAAgAEYAAPCABNBAIAD2gAFQQYBQQCAAQ4AAQYAAwIAAQgAA8IACUIAgAEQAEEAgAEEAAECAAPAgABDyAE
+BQ+QAAUMAgAPKAAFDxgAGS9AQDAAGwDQAAVgAATgBA8oBAwE6AAAAgAAQAAAAgAACAAFSAAPQAAEBAIADLgBDAIABCAADAIADxgABWYgwQAAIEEgAAQoAAyQ
+AAQYAAQIAAQCAARAAAQwAAQgAAwIAAQCAAQYAGC0wwAAtENQUk9QKAAAAAIEAAAAAAAAQAUAAAAEAH9TaGFwZRIAAQD///8DHwEUA6ETAwEAD7wAC1AAAAAA
+AFBST1AuAAAABwQAAAAAAAD/BQUAAAAKAAAAU2hhcGVJbk91dBIAAQD///96HwKLA0QEWACQAgAAAAAAAAAAUFJPUDAAAAAJBAAAAAAAAP8HBQAAAAwAAABT
+aGFwZVBhcnRpYWwEfwEAdk8AAH8AjQBcHwABAP//4FAAAAAAAFBST1AoAAAABwQAAAAAAAD/BQUAAAAKAAAAU2hhcGVTdHlsZRIAAQD///9wLwEBggNZUAAA
+AAAAUFJPUCQNAAChJwAAAAAAAPQABQAAAAQAAABTaXplFQsAAQAggD8KAHPNzMw98mA1DABRTD6l1gUMAIOamZk+iMfFPiQAQT6Bk48MAHEAAAA/3DBJDABx
+mpkZP/fCBAwAgDMzMz8/EJ49IgBxzcxMP4YwGgwAgGZmZj8/2DM8GAAEdAAAAgAPiAD9EAIVAQICAAFQAQAsATHNzExEAQYcACAgQRoAABwABAwAEAYPAAcC
+APAFbZfpPODYwz4cAMA+SMa8PXTepz4EAIBcOFU/COSLPgQAgHCqbT9g018+BAACTAACAgAAKQIIAgA1nGo7QACAaoTlPaTN+z4EADGI+CIIAAAMAABAAABU
+AAAEAAeoAEE/CABAHAAEUAAGHAAiwEAUAAAcAAIMAA8cAAkSAy0AQQCBlYMYAXGwFv8+QacNpAICRAACAgAERAA1pHCdHAAiPioMAAREAC/QaUQATwRsAA+w
+AA0EKAAPlAANBCgAD1AADQ8AAREPRAAxD7AADQ+IABEPRAAND/QAFQ8oABUPlAAxDBwDACwFACQFAn4CUQA/AACAoAIA/AQxmpkZDAAIoAIPQAD/LgTEATcA
+AKBABAIMAAQcADWtkmkcADFv4bUMAAQcADF7bdYQAACUAQQMAAQcADWOyzccAAQMAARcAgcCAE0/UwxE2AEEKAAx//8vRABwJvWAPv7/XwwAABQCQT/w/380
+AARsADAAAAAcAAGIADEAAEAMAAYcABEgEAAPHAADAiwAAhwAEYAoAAY4ABEwEAACHAARYAwADxwACQyMAgPIAgE4AADUBwRYAQDMAjcAAAB0BhFADAAPQAAD
+ANAABEAAAsgAAkAAAqwAAiAAAvAFD0AALQbcAAJ0AAYIAAYcAACQCAAQAAAcAAQMAAQ4AAQQAA8cAAEKsAACvAAPOAARD1QACQ8cAB0EVAIEAgBxqgc0PpTB
++UgCALQAAAYAAAIABEgBQIDalT4EAAAUAPEAStQuP4DBeT7E7mo9itoVDAB1x7kNPqpdCRgHACgAAAIADGgAfyH8Mj76/38oAA5/SW02PgAAICgAJgRQAQoM
+AwICAAYcAASoAAAIAAAEAA6wAA+IAAUPRAAJDxwAET1fidrcAAs4AAPcCAGYABQ+HAA/Cs7HOAAGD1QACQ8cACUxJGpXtAMDiAABAgAEjAAGAgBRgD9F7Yoo
+AAQcADEzM3MQAAAcAAQMAAQcAA+MACUASAwABAAAVAAACAAABAAEnAoAYAQABAAAEATwHc3MzD7TvGM9uDZlPzCL+D57YDg9SF9zP/5WGz+sIhY9d2h7P8p5
+WT8m+oQ8TAAxpDuYVAEEoAAAWAAABAAAHAAACAAABAAEHAAx//+HdAUAHABAAACGQAgABBwAAAwADAQABBwANf//fxABMQAAygwABBwAMQEA4IAAAjwAGfoc
+ADEAAJQQAAIcABH4DAAEOAACIAMAJAMAVAAZcIwAM2gP9UwGJIA/DAAEOAA1jsu3cAAEDAAPHAD////MNWgPdfADO2JVFUQEBAIAUYA/oSmZKAAEDAQPOAAd
+FARLAAMCADM3y5NQCNEAADyg0T4XDmA/UQxEQAVAlAqoPgQADDQANQ3bzTQAgHuf/z40DmA9BAAAoAAASAAAAgAGoAAi9UCkAGCAP3K+ZUEMAAQcADGOy7fo
+AAAcAAQMAAQcADWhKZkcADF7bVZwCgQcACIQRpAJADgAMaEpGRwABMQIMcLwSjgAMLtZHlQFAQwACCgABEQAMcPhgUgBABwAMS8wgkQABBwANS4wghwABGAA
+BBwAAKgAMY7LN/gHj//EzkBoD/U9fAAdBFgLAHwABAwABGAABBAACBwABGAABAIAdSS5/j4AACjcADEAAFAMAAZEABHgEAACRAACDAAEHAA1/f/P3AAEPBIE
+HAAm/v8ADQQcAA98AAMXVGAAAnwNDCgAdQphaD///69sADH//0M0AARsAAYCACSAP5QADEQAIG+jUA8RDDgAACgAAkAHCEQABggCBAwABmAAAJgAEajIAgIM
+AC+4PxwAEw+YDQdz//+NQAAAcFQAIAtBDAAGVAAV8OwAMQAAZLQABhwAU65ACABAOAACAgAMVANxq6qqPpbeZTgAcauqKj/0R5EMAAL4AADMAAhQAFGAQBAA
+oIQCAAwANfD/n3wKBgIAABwAAigUBogAF6JUABHIDAAGHAACtAACOAAb3BwAAMAIAAQAAFQAAgIAEggHAFAA/v+XPwQANWOIJBQEgFxGrj78/w8/BAAzMwkH
+GAGRAADjvBs/+v8vBAAhqNpUDgECADMNKGZgAApkAAacAA/oAQcx//8brAACnAARnAwADzgAEQ9UAAkAfAQAqAQAVAAECBAEVAAAHAAAPgAAHAAEDAAGHAAC
+jAQAHAAA7AQACgAGHAAOOAAE8AIxXrs0uACxtpoxP2ZqpUBzBMzcATFQh/M8BQQoADH+/0soAEBVvMk+zAEgaLd0AqSAP4yJtEAElTNAKAAiAABQAD8yA8so
+AAIElAAGAgAA2AEMLAIAjAEABAAAHAACAgAEOAAx//8HiAACHAAKYAQPHAABDywCUQ9kAFEEAAECGAEPHAEDAhgAChwAD5wAWxFwzAYCnAECDAAEuAA3//+5
+uAEC8AEEnA0xAgBQqANxLPylPQAAjCgAIFW84BkRuAwAcchIrj4AALQMAET0YhU/DAACaAARthgABGgABIgDAhwAAkAABhwACLgGEQ2sAAYcABFoSAACOAAC
+qBMGHAACzAACHAACDAAGHAAEAgAArAIC5A4GDAMAjAFgID98z4s+jBgABAACKAACAgAPKAAVBGwAM/z/3+gEAGwAAgIABBwAeQAA2kAAABDoBQYcABEK7AAP
+OAABNXGrhRwAMblXhwwABDgANZqZyRQBBAwABBwANQAA0BwABAwABBwAIhpNFAgAcAAEfAQPHAARAvgEAAIAAJQOAAQFDqwGUe/byz2WBAngAAAi0gg/g8u3
+PlkP9T00AAAUAAACAARsADFyvuVYAgAcADG5QVqwABAODwAHAgDxNLyYrT3UVo1AaSKNPpH/CT7bp9FAWDnrPqJXQz6JJwRBaSINP2+biT5+9h1BJKgkP5xN
+pz6XqS5B4C08P8n/xD4CH0AMAHHVAfA+dU1PJABxB1scPwKnVyQA8RD7WDE/nnJbQb/wRz+AREM/RPdcQZuzUz+EmlE/6nteJACx1CdpPzOFYUFYOWvAAXde
+I2NBO19mNAgEAgCzgD+VxGBBAACgPwwTAIBcj44/C9fVP4QQQtNNAEAMAFFMPvdTOQwAAPQQMRxacgwAAPgQMSCwlQwAADAYMTMzsgwAAHAVMUa2zgwAACgU
+MVg56wwAACwRQDXeA0FUAABEHTG+HxIMAACIAD1IYSAMAAR4AQYCAACUARGMsAAFHAAhgJ2IAQIcABoMHAAFAgAGOAAPsAEBT2emhUGwAYtAQEAxCGQIAMgA
+ZsBAz/czP+wDAgIAv4lBAD+ZmYE+Z2bmvAICD0QAAQVEAQUCAABgAALoFgQcAAD8AQAEAAAcAEDNzMw+BAAEHAAAFAAABgACCAAQwBwDB7wJDhwADLQAggoy
+Gz4IAMA9FB4EMAAIyAQCAgC5FK5HPh+Fmz5DPmjcAAS0AkAAAKI/BACCzczMPSzGAUAMAFFMPrBeGAwAALQCMdCHJwwAAcAAIY4yDAAAtAIxe8Y6DAAAtAIx
+ZeJADAAAtAIxgEpFDAAAtAIxlEFIDAAAtAIxEfRJDAABsAAQgKANCgwAD5QA/yAB3BkQQLwBMH6decwDEEC8ATHO54gMAAC8ASELNpQUACQAQT53n54YAAC8
+ATF1A6gMAAC8ATExOLAMAAC8ASGxBowPAEgAQT9tJbwYAAC8ATF9Nb8MAAG8AQK4GQHEFABUAwAsDQa8AQ+UAP+gBJQEMZWKU3QIAuQBEaAMAAQcAATgCwIc
+AAIMAAa8DhDMHAKBALIGGT7+/yMMAEBhT80+cAkAMgACNAACAgAEUAAAtAICEgBCgD86bSgADxwAASDlF7wMBhwABgIAUYA/uYwlbAAEOAAGAgBRgD8rBnbA
+AAc4BQEsAHCBAt8+h6TpcAUBKAABBwAHRABzeVSTQZLdltwCAgIABmAAAiwLAjgAAgwABhwAAhQBAhwAAgwABBwAMUjhknwAAhwAEQiYAAQcAAYCAF+AP7bH
+lhwABjEAAK5EAAR0ATG7CCcsAHExrQA/Y4mBDABx5Op+P2hUpQwAAFAAMWlxqgwABDQAIvKm2BhxGxUBP3rTWRwANd5tfUgLADQABAwAD6AAAQ70AAQCAFGA
+P3qcR1AADzgAFAEsAAA4AARQHgykAADYADHIQsb0AADYADEhC/0MAAA0ADFObwJAAA9sAAEPiAAJBBwABOwMBOwARLCSzz3MHnEx0IU+zcz0bAAwmDbsgA8B
+DAB/Xp42P1VVtTgCBgCYAAAGAAIIAAIMAAagAAHgBwNwAgIMAAYcAALUEQI0AGCgQAAAAABQUk9QLQAAAP4HAAAAAAAA/wgFAAAADQAAAFNvdXJjZUFzc2V0
+SWQbAAEA////////3R8BAQDkUAEBAQEBUFJPUIoCAAD2BwAAAAAAAEAFAAAABACvU3BlZWQXAADIQgQAAyIgQQQAIkhCBAAioEAEACKIQQQAIDRCBABIbxKD
+OgQAQgAAwD8EACIAQAQADxAABQQYAAwIAA84AA0MIAAPQAAODwIAHALoAEgP8Xo6BAAERQBAoSmZQAQAAhwBKHBB/AAADABAAAAAPwQASM3MTD0EAAAcAA8E
+AAEzAADgTAAKAgAELAAKFgAPAgABIsBABAAi+EEEAAC4AROgvAEXyAgAEICYAFBACtcjPAQAAigAIMhBDAAIBABCAABAQAQAAjAABnIABBgACggACOQAAAwA
+BrgACigAMAAAIOgAQ0AAANAEAAQQAAUAAQGsAARAAAwIAAKYASjgQJQBDwwA/yoAxAIEBAA1aA/1WAEADABEcr5lQVwBMWgPdfACBBAADwgADUgAAIC/BAAP
+MAANDyAADQicAggMAAJgAlCAQM3MzGgDEj4YBBXA4AIILAAIDAAC2AIA3AIC6AMAxAQC4AQCCAAELAACJAAsgD8QAAywAECp1hw8BAAMGAAAPAADpAABCAAG
+SAACaAAAfAMPBAADDyAACwxoAA8QAB0CvAUExAUACADmgkIAAKpCAAAMQgAAIELwAw8CAAMMcAAERAIECADAaA/1P47Lt0CP3nA6BAAxC9ejBAAADAAABAAA
+DAAPBAABABwAAAQAApgEEfAMBAoIABdwEAAAPAFToD8AAPBsBibQPzgAABwAnTRCAIDKQAAg/QgAQN21hDoEAEBT4yU8BABI3bWEOQQABKgBDAgAAtABAJgA
+ANgBFQA4BQYmAQHUARRCOAAEGAAEEAAPCAAFBCgABAIADygABQQYAA8oAA0CKAEVcKAAgArXIzwK1yM8UFJPUEECAAD8BwAAAAAAAPAOBQAAAAsAAABTcHJl
+YWRBbmdsZQ0AAACCAIeHhwAFAAsCABEAAQDwAIeBgQCHgYGBhgAAdXV1hDAAQwAAAIUsAPADgACEhwCDg4MAAIGDg4WFhYKCKwAABQAPAgAO8gp/eH94h4eB
+hwCCfHx8gHyCgn51gn5+gn5+jQAAfQCBf4GGhgB/AH9tAMKCggCGf3+HhoeHh4FhABCAGAAAKAAACAABCQBgAAAAhIOEigCgg4SEhISDg4ODgB8AYYYAhoMA
+h+QAEQADACKHADAAYOAAaGhoAAUACwIAAUwA8AQAaMDAAGhAQEBoAAAGBgZAAABAGAATkCwAcAAAGGgAQEAXAFBAQGhoaAoAAS8ADwIAD/AFAEcAR2hoQGgA
+QJmZmYCZ4OAABuCOABIAjQAAZgAiAEAIAAFtACNAQBoAoGhowOAAwMDAwIAMAAAoAAAIAAEJAAB9APAA4Gjg4Gho4JAYGBhgYGBgEwBwaGgAaOAAaAkAAAUA
+AAgAAEwADwIAGj8kJCQwABoPAgAMMq4AriIAj5mZmQCZAAAAXgA6DwIAEx8BJwATYQAAAN7e3ggABwIAEQEDAA8CACMyFAAUOQBQmpqaAJpgAAIPAA+RAAEM
+FAABEAABBQAPAgACFgEbAAgKADABAQEFABAABwACOAAP9AMiEYRnAw/0AwQSAJMDDwIADA/0A8QAAAQPAgAPD/QD/3APAgAMBB4DAJQDDvQDDwIAKQ/0AwUP
+AgAAAIUAB8gDDwIAHA86AABQAAABAABQUk9Q1QEAAAMcAAAAAAAA9AIFAAAABgAAAFNxdWFzaBUCAAEAIkDACgAkgD8MAA8cAC8EAgAAVAACAgAGVAAEAgAP
+HAD/////c0/NzEw+mAQFDxwACBBAwgQHOAAHQAUCDAAHHAADAgAP7AT/lm9APihDsD/AAUsRQEACDxQC2QB7CAQCAABYA/IV0BUzP1B0UT6mRI89/MZYP7Do
+oj7/p4A9enVxPwAAAD/qmRE9IAEQQBAAHwCQAQkPXABJD3gACQ8cAP////93BFgIAAgAAAQAD5gEFQIsAAIIAAIMAA/QBGgQv4oAA4gAAQwAD4wAaAMCAAIU
+AQACAA+MAP9KT3DeJz5sAf9WAgIAD9gC/1QCAgAPbAH/pgagDUCG3qe9zAEGBAYPHAAJBAIAD/gB/6YEAgAPwAGLczMzMz/NzMwgDxHADAAGoAIEAgAPxABV
+EaCgDwJwAAIMAA+MAGcEAgAP/AArDwASTwQCAA+oACsAAgAGbAERgDgLAlQAAgwABhwABAIAD3AAHw+gCTE/UnFJUBMGDxwACQACAA/EADECAgAC/AAMcAAP
+4AAxAAIAD6gABQxwAAICAA+MAAMCAgACHAAAAgAPVAAFAAIACBwANeQUl0QLP/gUl9AWBVAAAAAAAFBST1AwAAAAJQQAAAAAAAD/DgUAAAAEAAAAVGFncwEM
+AAAAQXVyYUluc3RhbmNlEAANHwABAP///9JQAAAAAABQUk9QGggAAAEhAAAAAAAA/xwFAAAABwAAAFRleHR1cmUBFwAAAHJieGFzc2V0aWQ6Ly83MjE2OTgw
+NjQ2GwA0rTgyODc4MzgyMzBRAK0xODIyODgzMDQ4GwDxFTgwMzc3NzcyMTIrAAAAaHR0cDovL3d3dy5yb2Jsb3guY29tL7UA/wIvP2lkPTEyNzU4NDY4Mzc2
+Ki8AEK04MDkwNzE1NzcxeACfMTA3NTg2NDMyGwAJD2QAEbw5MTczNTI3NDQ0GGMBvjEyMDI2NTE1MDEwHACfMTk4OTg5OTc1HAAADzgAEw+eAC0GggAPSgAt
+BrAAD0oANw8yAW8PzABTDZoCrzU1NjE5NTQzOTUbAHQOigGeMjI1MDQyODg5PQMAVwRfODQ3NTEPAwF/NjU2ODQwOSIEAJ82OTA5NzQxNTMiBACONTExNTI3
+NzIbAI81MDc3ODc2MuADAJ44ODE5NjgyNjA2AAYbAA7aAK8xNDAyMjIxOTQzjwQSrzMyNjcwNTQyNDAvABwN2wEBOAFjNTUxMzZF2QQyczov+gRPZ2FtZQ8F
+BpExMzM1ODA4NyYlBd9OYW1lPWNyZXNjZW50ZAADTjQ5MzJaAgF/AE80ODk2vQUAjjk0NjkxNzUyKQYGGwAOSgGtNDA1NDYzNTA3MogABjcADxsATwPZAC44
+M4cABhsAD+oDEZ83MjQ2OTgyNDB6BhIGLgAOGgGtMDk1MzE2NzkzOf8Afzg3MDg2MzcXBAEGGwAPUgAaAuUAD/QBAgZSAA2IAAE2AE81NTAznQYAfzE1MTU0
+Nzg5CAGvNjg2NTIyMjk1N1IACA8bACMPowERjzYyNTAxMjYyhwYTBi4ADZIAYDgwNDc1M4gBDRsABhoBDxsAGY85MTQ4OTQzNAEJAW85NjY4MjLEBAEGNgAO
+8wGeMTM4MTU2MDk52AKtMjU0NTkwNDU2NKMABtkADlIAjzAzNjU1NDg22gAADzIFCgWJAA+5BEcPHgYIDxsA////oa44MDMwNzYwMzM4gwSeMTk3MzkzNjk2
+awgPNwATDlMAnjQ3MzUwMDI4N20HrTY2MDI0MjEyNTMoBbM5NTMzMjA0MDE3K44JD5YOCwAzCj8yOTbuBwIFVwUPIAU2DuYADzkBCY4xMzMwNjU3OPUJBg4G
+D5sANg9JAMgOdgGzMjQwMzExMjY2MmEmAg+0CxKXMzg5OTQ1MTE5tAvwDTM5YWI1YmNjLTRiMGYtNDZlOC04MTg2LTk1YzKKAj9jZmVRDQEFgQAPpwITjzgw
+NzU3NjQ3ZAw3DxUBCQ1WA68yMDU4MDc3OTQ0JwI2DoAAnzA1NTg0MjU1N7sKAK40NDcxMzYyMjA3OAC8MzgwMzQ2MjYwMBbIEY8yNDE3NzkyMlIAAK0xMTYz
+NzYzMTU4NgCfNTI4MjU2MDMyuwoSjzcwMDAwNjc3FgUAnzUwMTE0Njg2OYAAADA0ODVVAS4wNMQErzE1MjUzMjc0MTPtAACPMTU2ODcwNTfgBBOvMTU1Nzg5
+NTU1NcwAEQZ2Ew95AACPMjc4MjM2MTjMAACfMDU5ODM3NDg0OAAAQDIzOTefDi4xORwABsgSDwYDEgbNAB9EtgMZlzcxMzM2MDIwMLYDblNtb2tlMloGBlkF
+DQQDrzgzMTU0ODQ1NzlLARGfNTcyNjQ0NDE4LgASnjY4MzU5NzA0N8UPD5IACX8wNDc3OTYwNgAAnzcxMDc2ODM2N8QCEg/4AQkPwAEJDxwACQ8wAgkGHAAP
+SwERBp4ADy4AGw5wAgZ4AA7eAY8yMTQ1MTc1NHQDAAYuBg5TAAZ8DQ8aBTYP5gARnzY5MDA0MjEzOXYEAAaTAA9KABIBwAQ+NTI2ZgiPNjcwNzMyMjIdCQGf
+MjIxMDg2MTk0FAEADxwACY8zNzEyMDAzMA0RAQaNFg5UAJ8wMzU3OTE4MzMBBgCvNDQ3NjE2NTE5OUcEEp8zMzQ4MjQyMjmYBwBQNDAzOTZoAA4IEQZLDw09
+AgZ1Cg65AGA1Mzk0MTlhGQ83AAAwNjM3agYfNLgAEgHfFA+sCgSPMzM2NTA2ODGcCwGfNjkyNDU5NTIzZwAUjzMwMjY2NTM4AwEAfzY4NDM1MTc6AQGfNTk5
+OTMzMTM1VgEAAIIAXzQzNDY4BAYAnzI4NjU2NTYzMBwAACAwMf4EPzkzMVgGAJ82MTcxNTI4MDOBAgAGOAAPWQESnzgxMDIyNTYyNKwFEo84MjkyODU0NPEH
+AZ8wMDM0ODczMTWxAAAG+BEOJQKfMzAwODIxMDA13gIBjzIyOTkwOTU5qhYUAWEDTzA4MzX8ABICkAMPLwAgDc4Cjzc0MTY4ODk3yQEBIDMy6QIAHgIO/AAx
+MjUwzAEvOTYcAAROODgxMaoHAc8TARMXDjcAjzQ0OTQ4ODQyIh0EAlYVDzcAAI81ODI3OTQ4NIYBAQUcAA75AAFTAFM3NzY1KZcID3MOCY8yNDk5MDI2NIEZ
+A145Nzk4MHkDAu0AD2MAF28zNjY0NjcaAwEPZAsKfjM1MDY1NTWZFAGAAAGwCg/jABF/OTE3MTgxMKwLAZ8xMzcyNjA2MjPtAQAPHAAJIDY18g8vODMwDRZ/
+Nzg0NzkwM84HAJ80MDUwMDk0NDipBAAQNGgMLzg43AMCAJ8AbzU4NzU4MDQOH0c0MzA2fgr/FTkwNmFiZWZhLTYwZmEtNDA3Ny1iYTAxLWJjZjE4NjI1NzNm
+ZmUAUg8EAwCfNDI2MjMyNTY4PQgRjzc1ODcyMzg0BCAVjzgwMDMxNDI3YQMEYDgxMzY5M1BST1ADAQAABgQAAAAAAADyBAUAAAAJAAAAVGltZVNjYWxlBH8B
+ABJ6BwAPAgAFL359GgAFCQIAUH5+fn59AQAJFgAPAgAJUXx9fn1+OQAWfzYAF34yABh+DQBAf359fWQABQIAAzQACSQACAIAACkACBAACwIAEgABABKZBwAP
+AgAFHzMZAAUKAgCPmWaZMzOZmZlOAAwHAgAALQARmQcALwAzZQARA1sAE2IBACfMzEwADwIAAC8zM1YAEQ+vAAwPmAARD/0AWQQCAA/9ADMUmk8ADwIAAx80
+FwADDAIAj5pmmjQ0mpqaTgAMBwIAAC0AEZoHAC8ANGUAEQNbABOyAQAP/QANLzQ0VgAFUAAAAAAAUFJPUCEMAABdMQAAAAAAAPQIBQAAAAwAAABUcmFuc3Bh
+cmVuY3kVAwABACCAPwoAcYEqST7NzFQMAAIUAAIYAA8oAD0QBF8AAQIAAmAAgArXozzNzMw+EwBEMzNzPwwAAiAAAiQADDQAcwAAgD4zMzOsACZAPwwAADAA
+AAQAMAAAAgUACQIAAhgAAAIAABEBCAIAMZJc/4AAAAIAMCRIH1gAAAQAMABi6BABEWgMAAJAAAJEABAIDwABAgACEAA1JUkSQAA1hJ+bDABxgYrePrKSFUAA
+cW/i9T4lK1kMAET0jw8/PAA1EqEpDAACFAACVAAMeAFx8Lr/PjJaPEAAAiQADygAGxANNwABAgACOABx1ytHPZqZMVAAcev+0T0AAPC4AHFPtRk+zMycDABx
+CjVOPmRmJgwAgHq3dT4wM7M9QwAgQJrkABHADABxD4QsP2RmRiQAcUXpOT8yM5MMAHEk7kg/AADQDABxgWJaPzMzE2wAcX3YcD+amUkMAAKMAAKQABAHDwAB
+AgACEABxb1owPnd3dygAcXmNvT7aQGcMAHF9kQA/9ihcDABiG4EoP08boAFx3XZRP4/CdRgAAkQAAkgAD/gA/4YPmAGND6AA/y4P0AP/3g/wAeUPKAT//ycP
+oAoJDxwAlQykCgO8Cw2ECQ8oAAE/zcxMKAAOBkwAAAIAANAJAAQADxAMARUARAszmpkZWAAAAgACMAAAAgAMhADCXk/KPTSecT+04i49KAACLAAMbAwxzcxM
+xAoAAgAGtAAAAgAAMAAABAAPNAAjDJAAAMQAM5qZmWwAAFgAAAQABlwAMRzHcdgAD5AAGQ80ABkMkAAAaAAPkAABD5wCAwKsAAZEAAICAACMAQBIAAIOAAAk
+AAAEAAbUAAQQACBn8PgAAhwAIGcrzAEEAgACFAAAAgAGXAAFFABBP2ZmZhQBAhQAAhgADygAJSYzqQQOAkwAD1AAKwDQAQ+gADkPUAAFD5ABCQ8cAB8CAgAP
+OAADAgIADxwACQx8AX9dEwE/MzMjpAEONR9o+lAOAngBAnwBD2wAGSxvozgCAkQADJQAfcxdAj/MzNxoAw9sAAMCRAAMFARx8ZdyPs3MdNgAcTbsrj7NzGwM
+AAIwAAI0AAx4AADAAQEGAAECAAAkAAAEAA94AAsPlAAJDxwACQx8AC+4UXwAAwwoADMuqQfIAAACAACgAAAEAA4oAALMAB+ARAEaD7AACQaQEQJwAES0f6c+
+DAAxoBqviAQABAAwiUFAoAADBAAALAAABAAwAAAOBQABAgACEAAzzczM1AWCAADYPBU+XhY8BXAGsEQ+tjE0QACBACYBYT7kvKzEAHHUA24+2MbQ0BBx+W52
+PjAvCwwAMd1WgSAAAAIAcW3K+z4gPoEYAHEucy8/rI0hHABxoHZSP4hPoAwAYsDHbj9QIPARcW3Kez8KpFJsAAKYAAKcAA/sAC0MtAF9n+T7PuhgTWgAD3AB
+CQxEAH3FUP8+PmVaRAAMKAB/O68AP6XuSygADg9QABXCzjj/PsQcZj8AFzg8IAECJAEMeABgddEFPzScjBMAAgAAJAAABAAOKAB/FUP9PgAAYKAADg8oAP//
+////an9Q8v0+uYBXoAUOca7zij7IBbxUBwLsBQ/wBQMPUAAtDNgJIhzjyBgAAgB9MplMPzIzg4QAD1gHAwICAAy4BmLPK6A+7G0oCgLEAA/IAAN/dZOYPkjh
+ehgBDmQK26A+Olj4GgBMAAAEAA54AGIeHp4+lWkwGQIkAA8oAAMAqAc/eL0NeAAOD8gAFQ8oABUAeAA/r7dReAAOfdgGAT8WQUMoAAy4AQZkDg90DhcPNAAR
+DNABAPgKANQOAQoAAVQBAAQADygAAwYsEAAkAAAEAA8oAAMPUAAVDygAsX3MKgE/4AIX0AEEVANxXqWYPriQBfwLhICwcT6AsPE9HABx1JtePnClGNgLjHxy
+OD5gpZg9oAEAgBIPdA8BDDACcUDcNz2k+QOIAH2o6XI/8mj+6AMMXABxsoPsPTMzYzQAAtABAtQBDFwA8QjhoEQ+spCFPlilmD3MonE/lGKCPkQWMtQABDQA
+BFwA8QSykAU/8OyLPXDBQT/r7As/APhk4AAEKAAPXAAhDDQAcRccFD2aP1i4AHFgO3M/jKhWDAACZAAAbAAONABxYZXMPpqZaSgAP2VNGWgRAgxoACCo2sQf
+AowdIJb6+BERZEAAAmQAD2gAAzN8qs14AQF4HgMwAAACAAAwAAAEAA5oAA80AFUPBAEhcTVlzT5mZnbIAAIEAQ4YEAw4ASDuHzQAEfYIAT/dPxqcEAIEMAIE
+FAEg+6ewAhF4aAACFAACLAEMKAB/CVoCPwAACCgADn/9U/8+MzN7KAAOffD3+z6amWEoAAzUAHEPsgM/ZmZuKABu+9I+P2ZmdAIMMBoxz1Qu1CFwPc9zPATf
+ZhABAGwPQD20D5IMAAECACQG1PwGYAAAX2FWP6QCObxbdjQDDGAPCEwAMUr7INQHTxAYcz1AAAUMmABx3/RWPuzFc8wAYiILqT79u8wAYlnIBj+SwJAhYji9
+NT8ZcaAOREMWYj8wAAKYAQKcAQwkAQ/IAhkxBi5wgABiXk/KPj/6OAdxtmYcP21qUxgAAmQACmgADzQAIQREAA+cABkPNAC1DDwDD0wGBQ8oAAAfPewHAQSI
+AgC4EgAmAXEg3cY9EIsUsAFxFFFxPszM/NgCYiXXPz8zM4wGAEwBMc3MfCQAD2gAAAEgAwAmAAAoAAIEAA8oAAMPBAcBD1AAAQ+4AAEPKAABAJglAGwAAnQA
+AHwADigAcTn/+D183Wu8AAIkAAIoAAwsJTOq9qsMB4IAACyIyT6WrCgGcBng4D4xhzlAAIE9M8cAPyIUoSABMKsEKhQAAQIAcfTTdD8yM+MYAAJgAA9kAFcM
+wAMAIAYAhgAAAgAAJAcACAACAgAAlAAABAAONAAAIAYEOBZPCXAZP1gBAQ9oAAMB+BQDJAcCDAACZAAPaAADAIwHABwFACYAAogGAmQBAjAADzQAA3EpbM0+
+2L3uXAFE7EkZPwwAAjAADzQAAwCQBCJzmKALc4WtGT9FKEKsAQAwAAAEAA4oAgBECw+8BhEPKAAFDCABACgAMWRmBrgAU1D9Uz/MTCgCgAAChAAPNAAhDAgD
+ffKj/D2amXngABAGawABAgACbAACWAwEDAAAJAJiQD/NzEw9wAsCDAACeAMCJAACCAACDAAEqAAimpkoKCBrXPADAvwFfaw4cD9mZn6AAAQ0AAREAAB0AACo
+AEDAzMw8dAAEDAACIAACaAAE3AAxmplBUAAgw/NUBgIcAAIIAAIMAAxcADWan6a8A2Ildwo/zcyIJwIwAAKYAgQ0ADFmZk5cADEOvCioBwAmACCZv/wPAlwA
+AggAAgwAD0QBDQAoAxPN0AAEDAAPRAEFBNwABFwAP508KrgBAgwoACDb+VQJBAIAAJgAAAQADigAD1AAFT+cxACYKgIMeAAAwAIxyXZeJAICdAACeAAESAEE
+EAAI1BgAXAAAJAIAWAICIAAPNAAnBGANAIgAAQYAAdgOAgwADxwACQzIAHBOYhA+exRuwCsPzBcKDygAPUCq8VI+DAEGvAACDAEMoABxgZVDPqRwfZQCAiQA
+AigABKgHBBAAYmZqBz4AANAZRBsvnT7YAj+WQwvQCwIMQAA1pQA7KCtxbfaePiRsA5wEaDiZED8LaDADAoAADKgAL2KuiB4DBIwBCOwsBAwADCwCRAqKZT1U
+CDADfMlICwMCAAB0AAAEAAZQAAYCAECAPzfQjCwPHAALDPAAceN/Uj5+ht3kAGIDdxg/ArngD32C4VQ/UNQ/cAEEyAAxGCD3NAAAeAACBAAODAEq+MCUAyDo
+iSgeD4QALwR0ASBmZtAEfwAAmzq/PjNYCAAEKAAEoAAhzigYAw/UAAYGAgAA1AACAgAE8AAPOA0BBBwABgIAADgAAAQADxwABQICAA84AAMCAgAMtAAAzAMA
+CAYBCgAB3AMKYAAPmAABDEQAuZlK8j7MzDQ/oJmZ3AMPiAAJDxwAEQ98AAEEOAAPHAABDJgAdUIIAD8pXA9IAjE30OkMAAYoAAUCAAO0AQACAAAAAQAEAAgo
+AAIQAD9nnwQoAAIElAAGAgCggD8AAAAAAAAAAFBST1ArAAAAEAQAAAAAAAD/DgUAAAATAAAAVmVsb2NpdHlJbmhlcml0YW5jZQQAAQD////eUAAAAAAAUFJP
+UCQAAAAVAQAAAAAAAP8KBQAAAA8AAABXaW5kQWZmZWN0c0RyYWcCAAEA5FAAAAAAAFBST1DXAQAABAQAAAAAAADxEgUAAAAHAAAAWk9mZnNldAR/f38AAAAA
+eICAfX59fn19fQcAAAkAMX59fgEAYAAAAIB1gCUAAQIA8At/fwB/f39/gIB/f3+Bf3+AgYF/gIGAgQAAewoAAE0AJn8ALgAPAgAaMXUAdQEAU3+AgHt7RAA3
+eHh4RAAReBEABhMAh39/gYF/gYGBIwAAgAABTABBf4CAgIoAQXuAe3sYAFB/ewAAglgAUX+AewB+HAABAgAgR4AVAA8CAAUtgAYaAAEwAOBAAACAQEAAgECA
+QAAAmQoAAigAD0wACQ8CAAgxBgAGAQBTAAAAmZkoADNHR0cKAAACABFHEQAIEwBgRkYARkZAHAAKAgAUBowANQAAmU4AUJkAABOmEwAUpl8AAQIAEa4GAA8C
+AAYfJBoABgYCAAlQAA8CACIxJAAkAQAI/QAorq6bABGuEQAIEwBfZmYAZmZuAAAAsgAhIEEZAAn9ABH7LQAZZq0ATxQAAAEBAAQAQQAQ3gUAAgIAIQEBKgAC
+DQAIAgAQmhwAGAESAA8CAB3T3gDe397e3t4BAQGamkoANxQUFEcAERQRAAgTAD9mZgH9AAJh3gABAcWLOwBBmgCamgkAUAGaAAA4/QCAAWaaAAEAAABQUk9Q
+JwAAACwAAAAAAAAA9g4GAAAAEwAAAEF0dHJpYnV0ZXNTZXJpYWxpemUBAAEAUAAAAAAAUFJPUCUAAAAjAAAAAAAAAPAUBgAAAAoAAABCcmlnaHRuZXNzBH+C
+gX8AOsAAAD0AAABwAABQUk9QIQAAADUAAAAAAAAA/wcGAAAADAAAAENhcGFiaWxpdGllcyEAAQAHUAAAAAAAUFJPUD4AAAA+AAAAAAAAAPAHBgAAAAUAAABD
+b2xvcgx+fn5+CwsLzQQAQAwMDNAQAEC5ublpBADwBbq6ump/f39/AAAAAAAAAAAAAAAAUFJPUCIAAAAgAAAAAAAAAPARBgAAABMAAABEZWZpbmVzQ2FwYWJp
+bGl0aWVzAgAAAABQUk9QFgAAABQAAAAAAAAA8AUGAAAABwAAAEVuYWJsZWQCAQEBAVBST1AmAAAARQAAAAAAAAD/DAYAAAAEAAAATmFtZQEKAAAAUG9pbnRM
+aWdodA4AElBMaWdodFBST1AgAAAAHgAAAAAAAADwDwYAAAAFAAAAUmFuZ2UEgYKBgoAAgIAAAAAAAAAAAFBST1AWAAAAFAAAAAAAAADwBQYAAAAHAAAAU2hh
+ZG93cwIAAAEAUFJPUCIAAAA2AAAAAAAAAP8IBgAAAA0AAABTb3VyY2VBc3NldElkGwABAAdQAAEBAQFQUk9QFwAAAB0AAAAAAAAA5gYAAAAEAAAAVGFncwEA
+AQBQAAAAAABQUk9QKAAAAJwAAAAAAAAA/w4HAAAAEwAAAEF0dHJpYnV0ZXNTZXJpYWxpemUBAAEAZ1AAAAAAAFBST1AhAAAAFQEAAAAAAAD/BwcAAAAMAAAA
+Q2FwYWJpbGl0aWVzIQABAOdQAAAAAABQUk9QNgAAAD0AAAAAAAAA9hMHAAAAFAAAAENlbGVzdGlhbEJvZGllc1Nob3duAgEBAQEAAgARAAQAsAAAAAEAAQEB
+AAEAUFJPUCgAAAA8AAAAAAAAAP8OBwAAABMAAABEZWZpbmVzQ2FwYWJpbGl0aWVzAgABAAdQAAAAAABQUk9QSwAAAJgAAAAAAAAA/w4HAAAADwAAAE1vb25B
+bmd1bGFyU2l6ZQQAgoIAggEAACJ+ghkAXwBgYABgAQAAIiNgGQAfAAEABB/XGAAEBAIAgAoAAAAAAAAAUFJPUFoAAABtAwAAAAAAAPcaBwAAAA0AAABNb29u
+VGV4dHVyZUlkAQ4AAAByYnhhc3NldGlkOi8vMBcSAP8AOi8vc2t5L21vb24uanBnGwD//7kB6wKvNDc3NDU4MDM3MdkCOVBuLmpwZ1BST1BgAQAAkAEAAAAA
+AADwCAcAAAAEAAAATmFtZQEGAAAAU2F0dXJuCgBgTmVidWxhHQDwDUR1c2sFAAAARWFydGgKAAAARGFyayBTa2llcws8AGBpZ2h0IEwGABAIJgBwdGhlcmVh
+bDIA8ANTRk9USAkAAABNb3VudGFpbnNaAGFIZWF2ZW4gAEBwYWNlNQCAc2lsbHlib2IMAIFSZWRzaGlmdCEAQHRvcm1lALNQaW5rIENsb3VkcyQAECCXAACO
+AFFCbHVlIEoAAA4AoVVuZGVyd29ybGS7ADBhd24/ALBTb2xpZCBCbGFja4IAYEdhbGF4eWEA8A5XaGl0ZRQAAABIb3Jpem9udGFsIE1pbGt5IFdheSsAAXQA
+vHkSAAAAVmVydGljIABxSnVuZ2xlDioAwGFzc2ljIFJvYmxveF0AUFNtb2tl/wCBT2NlYW4gU2tzABBOKgEAWwBgU3Vuc2V0IACQQWZ0ZXJub29uUFJPUPQB
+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
+]==]
+
+local Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local Map = {}
+for i = 1, 64 do
+    Map[Alphabet:byte(i)] = i - 1
+end
+
+local function decode64(s)
+    s = (s:gsub("%s", ""))
+    local pad = (s:sub(-2) == "==" and 2) or (s:sub(-1) == "=" and 1) or 0
+    local out = {}
+    for i = 1, #s, 4 do
+        local a, b, c, d = s:byte(i, i + 3)
+        local v = (Map[a] or 0) * 262144 + (Map[b] or 0) * 4096 + (Map[c] or 0) * 64 + (Map[d] or 0)
+        out[#out + 1] = string.char(math.floor(v / 65536), math.floor(v / 256) % 256, v % 256)
+    end
+    local r = table.concat(out)
+    return r:sub(1, #r - pad)
+end
+
+-- 粒子库按 R15 骨架制作（UpperTorso / LeftUpperArm ...），
+-- 而监狱人生是 R6 角色（Torso / Left Arm ...），需要做名称映射才能挂上粒子。
+local AURA_PART_ALIAS = {
+    UpperTorso = 'Torso', LowerTorso = 'Torso',
+    LeftUpperArm = 'Left Arm', LeftLowerArm = 'Left Arm', LeftHand = 'Left Arm',
+    RightUpperArm = 'Right Arm', RightLowerArm = 'Right Arm', RightHand = 'Right Arm',
+    LeftUpperLeg = 'Left Leg', LeftLowerLeg = 'Left Leg', LeftFoot = 'Left Leg',
+    RightUpperLeg = 'Right Leg', RightLowerLeg = 'Right Leg', RightFoot = 'Right Leg',
+    -- 反向映射：万一换到 R15 服务器也能用
+    Torso = 'UpperTorso',
+    ['Left Arm'] = 'LeftUpperArm', ['Right Arm'] = 'RightUpperArm',
+    ['Left Leg'] = 'LeftUpperLeg', ['Right Leg'] = 'RightUpperLeg',
+}
+
+local function findAuraBodyPart(character, name)
+    local part = character:FindFirstChild(name)
+    if part and part:IsA('BasePart') then return part end
+    local alias = AURA_PART_ALIAS[name]
+    if alias then
+        part = character:FindFirstChild(alias)
+        if part and part:IsA('BasePart') then return part end
+    end
+    -- 兜底：至少把粒子挂到角色身上，不静默丢弃
+    return character:FindFirstChild('HumanoidRootPart')
+        or character:FindFirstChild('Torso')
+        or character:FindFirstChild('UpperTorso')
+        or character.PrimaryPart
+end
+
+local Aura = {}
+do
+    function Aura:Init()
+        self.particles = {}
+        self.connection = nil
+        self.color_connection = nil
+        self.last_color = nil
+        self.storage = {}
+        self:Load()
+    end
+
+    function Aura:Load()
+        self.loaded = false
+        self.index = {}
+        local ok, result = pcall(function()
+            return game:GetService("SerializationService"):DeserializeInstancesAsync(buffer.fromstring(decode64(Data)))
+        end)
+        if not ok or type(result) ~= "table" then
+            warn('[WX] 光环粒子数据反序列化失败: ' .. tostring(result))
+            Library:Notify('[光环] 粒子数据反序列化失败：需执行器支持 SerializationService 与 buffer.fromstring', 10)
+            return false
+        end
+
+        for _, root in next, result do
+            local effects = (root.Name == "effects" and root) or root:FindFirstChild("effects", true)
+            if effects then
+                for _, kind in next, effects:GetChildren() do
+                    self.storage[kind.Name] = self.storage[kind.Name] or {}
+                    for _, preset in next, kind:GetChildren() do
+                        self.storage[kind.Name][preset.Name] = preset
+                    end
+                end
+            end
+        end
+        -- 按名字建立预设索引：粒子库的层级与 effects 分类并不总是固定，
+        -- 直接索引名为 angel / flame ... 的容器最稳妥。
+        local function indexTree(node, depth)
+            if depth > 12 then return end
+            for _, child in next, node:GetChildren() do
+                if AURA_PRESET_SET[child.Name] and not self.index[child.Name]
+                    and (child:IsA('Folder') or child:IsA('Model')) then
+                    self.index[child.Name] = child
+                end
+                indexTree(child, depth + 1)
+            end
+        end
+        for _, root in next, result do
+            if AURA_PRESET_SET[root.Name] and not self.index[root.Name]
+                and (root:IsA('Folder') or root:IsA('Model')) then
+                self.index[root.Name] = root
+            end
+            indexTree(root, 0)
+        end
+        for _, root in next, result do
+            root.Parent = nil
+        end
+        self.loaded = (next(self.index) ~= nil)
+        if not self.loaded then
+            Library:Notify('[光环] 粒子库中未找到光环预设，无法加载光环', 8)
+        end
+        return self.loaded
+    end
+
+    function Aura:Get(name)
+        if type(name) ~= "string" then return nil end
+        local preset = self.index and self.index[name]
+        if preset then return preset end
+        for _, presets in next, self.storage do
+            if presets[name] then
+                return presets[name]
+            end
+        end
+    end
+
+    function Aura:Clear()
+        for i = 1, #self.particles do
+            pcall(function() self.particles[i]:Destroy() end)
+            self.particles[i] = nil
+        end
+        self.particles = {}
+    end
+
+    function Aura:Apply()
+        self:Clear()
+        local character = LP.Character
+        if not character then return end
+        local selected = Options.AuraType and Options.AuraType.Value
+        local names = {}
+        if type(selected) == "string" then
+            names = { selected }
+        elseif type(selected) == "table" then
+            -- Multi 下拉的 Value 是 { [名字] = true } 字典；同时兼容数组写法
+            for key, val in next, selected do
+                if type(val) == "string" then
+                    names[#names + 1] = val
+                elseif val == true and type(key) == "string" then
+                    names[#names + 1] = key
+                end
+            end
+        end
+        local applied, missing = 0, 0
+        for _, name in next, names do
+            local aura = self:Get(name)
+            if not aura then
+                missing += 1
+                continue
+            end
+            local cloned = aura:Clone()
+            for _, part in next, cloned:GetChildren() do
+                local bodypart = findAuraBodyPart(character, part.Name)
+                if bodypart then
+                    for _, child in next, part:GetChildren() do
+                        pcall(function() child.Name = "\0\0" end)
+                        local ok = pcall(function() child.Parent = bodypart end)
+                        if ok then
+                            applied += 1
+                            self.particles[#self.particles + 1] = child
+                            for _, descendant in next, child:GetDescendants() do
+                                if descendant:IsA("ParticleEmitter") or descendant:IsA("Beam") or descendant:IsA("Trail") or descendant:IsA("PointLight") then
+                                    self.particles[#self.particles + 1] = descendant
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            cloned:Destroy()
+        end
+        self:UpdateColor()
+        if applied == 0 and not self.warned_empty then
+            self.warned_empty = true
+            Library:Notify('[光环] 未附着任何粒子（粒子库=' .. tostring(self.loaded) .. '，预设缺失=' .. tostring(missing) .. '），可点「重新应用光环」重试', 8)
+        elseif applied > 0 then
+            self.warned_empty = nil
+        end
+    end
+
+    function Aura:UpdateColor()
+        local color = Options.AuraColor and Options.AuraColor.Value
+        if not color then return end
+        self.last_color = color
+        for _, particle in next, self.particles do
+            if particle and particle.Parent then
+                if particle:IsA("ParticleEmitter") or particle:IsA("Beam") or particle:IsA("Trail") then
+                    particle.Color = ColorSequence.new({
+                        ColorSequenceKeypoint.new(0, color),
+                        ColorSequenceKeypoint.new(1, color)
+                    })
+                elseif particle:IsA("PointLight") then
+                    particle.Color = color
+                end
+            end
+        end
+    end
+
+    function Aura:Enable()
+        self:Disable()
+        if not self.loaded then
+            self:Load()
+        end
+        self:Apply()
+        self.connection = LP.CharacterAdded:Connect(function(character)
+            pcall(function() character:WaitForChild('HumanoidRootPart', 5) end)
+            task.wait()
+            self:Apply()
+        end)
+        self.color_connection = RunService.Heartbeat:Connect(function()
+            local color = Options.AuraColor and Options.AuraColor.Value
+            if color ~= self.last_color then
+                self:UpdateColor()
+            end
+        end)
+    end
+
+    function Aura:Disable()
+        self:Clear()
+        if self.connection then
+            self.connection:Disconnect()
+            self.connection = nil
+        end
+        if self.color_connection then
+            self.color_connection:Disconnect()
+            self.color_connection = nil
+        end
+    end
+
+    Aura:Init()
+end
+
+Toggles.Aura:OnChanged(function(Value)
+    if Value then
+        Aura:Enable()
+    else
+        Aura:Disable()
+    end
+end)
+
+Options.AuraType:OnChanged(function()
+    if Toggles.Aura and Toggles.Aura.Value then
+        Aura:Apply()
+    end
+end)
+
+Library:OnUnload(function()
+    Aura:Disable()
+end)
+
+
+
+
 Toggles.Paint = Paint_Tab:AddToggle('Paint', {
 	Text = '启用上色',
 	Default = false,
@@ -21910,7 +23470,7 @@ ESP_Tab:AddDivider()
 ESP_Tab:AddLabel('透视类型')
 Toggles.ESPHighlight = ESP_Tab:AddToggle('ESPHighlight', { Text = '高亮', Default = false })
 Toggles.ESPBox = ESP_Tab:AddToggle('ESPBox', { Text = '方框', Default = false })
-Toggles.ESPName = ESP_Tab:AddToggle('ESPName', { Text = '名称', Default = false, Tooltip = '名牌' })
+Toggles.ESPName = ESP_Tab:AddToggle('ESPName', { Text = '名称', Default = false, Tooltip = '引擎名牌：方框上沿波浪渐变文字' })
 Options.NameTagShadow = ESP_Tab:AddSlider('NameTagShadow', {
     Text = '名牌阴影', Default = 60, Min = 0, Max = 100, Rounding = 0, Suffix = ' %', Compact = false,
     Tooltip = '名牌文字周围黑色阴影的浓度；0 = 完全不要阴影，100 = 最重',
@@ -21937,9 +23497,9 @@ Toggles.ESPOthers:AddColorPicker('ESPOthersColor', { Default = Color3.new(1, 1, 
 Toggles.ESPOthersRainbow = ESP_Tab:AddToggle('ESPOthersRainbow', { Text = '彩虹', Default = false })
 
 ESP_Tab:AddDivider()
-ESP_Tab:AddLabel('Pro')
+ESP_Tab:AddLabel('名牌')
 Toggles.ESPNameTag = ESP_Tab:AddToggle('ESPNameTag', { Text = '头顶名牌', Default = false, Tooltip = '深色胶囊名牌' })
-Toggles.ESPShimmer = ESP_Tab:AddToggle('ESPShimmer', { Text = '抖光描边', Default = true, Tooltip = '方框描边上流动的高光渐变（竞品同款）' })
+Toggles.ESPShimmer = ESP_Tab:AddToggle('ESPShimmer', { Text = '抖光描边', Default = true, Tooltip = '方框描边上流动的高光渐变' })
 Toggles.ESPBox:AddColorPicker('ESPBoxColor2', { Default = Color3.new(1, 1, 1), Title = '方框渐变第二色' })
 Toggles.ESPFill = ESP_Tab:AddToggle('ESPFill', { Text = '方框填充', Default = false, Tooltip = '方框内部斜向渐变半透明填充' })
 Toggles.ESPFill:AddColorPicker('ESPFillColor2', { Default = Color3.new(1, 1, 1), Title = '填充渐变第二色' })
@@ -21969,7 +23529,7 @@ ESP_Tab:AddLabel('颜色'):AddColorPicker('WeaponChamsColor', { Default = Color3
 
 -- --- Target ESP ---
 Toggles.TargetESP = TargetESP_Tab:AddToggle('TargetESP', { Text = '启用', Default = false })
-Toggles.TargetESP:AddColorPicker('TargetESPColor', { Default = Color3.fromRGB(255, 255, 255), Title = '目标透视颜色' })
+Toggles.TargetESP:AddColorPicker('TargetESPColor', { Default = Color3.fromRGB(255, 255, 255), Title = '目标显示颜色' })
 Toggles.TargetESPRainbow = TargetESP_Tab:AddToggle('TargetESPRainbow', { Text = '彩虹', Default = false })
 
 local TargetESPDep = TargetESP_Tab:AddDependencyBox()
@@ -22646,19 +24206,21 @@ Options.AntiAimMode:OnChanged(updateAntiAimUI)
 Toggles.AntiAim:OnChanged(updateAntiAimUI)
 updateAntiAimUI()
 
--- Vehicle
-Toggles.CarFly = Car_Tab:AddToggle('CarFly', { Text = '载具飞行', Default = false })
+-- Vehicle（vape VehicleFly 完整替换版）
+Toggles.CarFly = Car_Tab:AddToggle('CarFly', {
+    Text = '载具飞行',
+    Default = false,
+    Tooltip = 'Allow you to fly with a vehicle · E 上升 / Q 下降'
+})
 Toggles.CarFly:AddKeyPicker('CarFlyBind', { Default = 'None', SyncToggleState = false, Modes = { 'Toggle', 'Hold', 'Always' }, Text = '载具飞行' })
 Car_Tab:AddDivider()
-Options.CarFlySpeed = Car_Tab:AddSlider('CarFlySpeed', { Text = '飞行速度', Default = 100, Min = 20, Max = 300, Rounding = 0, Compact = false })
-Options.CarFlyVertSpeed = Car_Tab:AddSlider('CarFlyVertSpeed', { Text = '垂直速度', Default = 50, Min = 10, Max = 150, Rounding = 0, Compact = false })
-Options.CarFlyMode = WXDrop(Car_Tab, 'CarFlyMode', { Values = { 'Camera Relative', 'Flat / Level' }, Default = 1, Multi = false, Text = '飞行模式' })
-Car_Tab:AddDivider()
-Toggles.CarFlyNoclip = Car_Tab:AddToggle('CarFlyNoclip', { Text = '载具穿墙（可穿墙飞行）', Default = false })
--- [面包RAGE桥接] Rage_Tab 是本 UI do 块的局部变量，LOGIC 区的移植块拿不到，挂到 _G 中转
-_G.PLBreadRageTab = Rage_Tab
--- [面包RAGE桥接] 杂项标签页（自动抓捕 UI 已迁移到 杂项 页）
-_G.PLBreadMiscTab = Tabs.Misc
+Options.CarFlyMode = WXDrop(Car_Tab, 'CarFlyMode', { Values = { 'CFrame', 'Part' }, Default = 1, Multi = false, Text = '飞行模式' })
+Options.CarFlySpeed = Car_Tab:AddSlider('CarFlySpeed', { Text = '飞行速度', Default = 60, Min = 1, Max = 100, Rounding = 0, Compact = false })
+Toggles.CarFlyCameraMove = Car_Tab:AddToggle('CarFlyCameraMove', {
+    Text = '相机朝向移动',
+    Default = true,
+    Tooltip = 'Move based on the camera look direction.'
+})
 end
 
 
@@ -22877,198 +24439,168 @@ do
     end)
 end
 
--- Car Fly
+-- Car Fly（vape VehicleFly 完整移植版）
 do
-    local carFlyActive = false
-    local carFlyBV = nil
-    local carFlyBG = nil
-    local currentCarModel = nil
-    local originalCanCollide = {}
+    local welds = {}
+    local up, down = 0, 0
+    local inputConns = {}
+    local flyPart = nil
+    local simConn = nil
+    local partThread = nil
+    local active = false
+
+    local function getMoveVecFromCamera(cf, moveVec)
+        local yaw = select(2, cf:ToEulerAnglesYXZ())
+        return CFrame.fromEulerAnglesYXZ(0, yaw, 0):VectorToObjectSpace(moveVec)
+    end
+
+    local function getSeatAndRoot()
+        local char = LP.Character
+        local hum = char and char:FindFirstChildOfClass('Humanoid')
+        local seat = hum and hum.SeatPart
+        local root = char and char:FindFirstChild('HumanoidRootPart')
+        return hum, seat, root
+    end
 
     local function stopCarFly()
-        if carFlyBV then
-            pcall(function() carFlyBV:Destroy() end)
-            carFlyBV = nil
+        active = false
+        up, down = 0, 0
+        table.clear(welds)
+        for _, conn in ipairs(inputConns) do
+            pcall(function() conn:Disconnect() end)
         end
-        if carFlyBG then
-            pcall(function() carFlyBG:Destroy() end)
-            carFlyBG = nil
+        table.clear(inputConns)
+        if flyPart then
+            pcall(function() flyPart:Destroy() end)
+            flyPart = nil
         end
-        if next(originalCanCollide) then
-            for part, canCollide in pairs(originalCanCollide) do
-                if part and part.Parent and part:IsA('BasePart') then
-                    pcall(function() part.CanCollide = canCollide end)
+        if simConn then
+            pcall(function() simConn:Disconnect() end)
+            simConn = nil
+        end
+        if partThread then
+            pcall(function() task.cancel(partThread) end)
+            partThread = nil
+        end
+    end
+
+    local function startCarFly()
+        stopCarFly()
+        active = true
+        up, down = 0, 0
+
+        for _, event in { 'InputBegan', 'InputEnded' } do
+            table.insert(inputConns, UserInputService[event]:Connect(function(input)
+                if not UserInputService:GetFocusedTextBox() then
+                    if input.KeyCode == Enum.KeyCode.E then
+                        up = event == 'InputBegan' and 1 or 0
+                    elseif input.KeyCode == Enum.KeyCode.Q then
+                        down = event == 'InputBegan' and -1 or 0
+                    end
                 end
-            end
-            table.clear(originalCanCollide)
+            end))
         end
-        currentCarModel = nil
-        carFlyActive = false
-    end
 
-    local function getFlyDirection(mode)
-    if UserInputService:GetFocusedTextBox() then
-        return Vector3.zero, 0
-    end
+        local mode = (Options.CarFlyMode and Options.CarFlyMode.Value) or 'CFrame'
 
-    local camCF = Camera.CFrame
-    local forward = camCF.LookVector
-    local right   = camCF.RightVector
+        if mode == 'Part' then
+            local part = Instance.new('Part')
+            part.Size = Vector3.new(50, 1, 50)
+            part.Anchored = true
+            part.CanQuery = false
+            part.Transparency = 1
+            flyPart = part
 
-    -- 1) 优先读摇杆 / 键盘 / 手柄（手机关键）
-    local moveX, moveZ = 0, 0
-    local controls = ensureControls()
-    if controls and controls.GetMoveVector then
-        local ok, mv = pcall(controls.GetMoveVector, controls)
-        if ok and mv then
-            moveX = mv.X
-            moveZ = mv.Z
+            partThread = task.spawn(function()
+                repeat
+                    local _, seat = getSeatAndRoot()
+                    if seat then
+                        part.CFrame = CFrame.new(seat.Position - Vector3.new(0, 2.2 - (up + down), 0))
+                        part.Parent = Workspace
+                    else
+                        part.Parent = nil
+                    end
+                    task.wait(0.05)
+                until not active
+            end)
+        else
+            local inCar = false
+            local old = nil
+            local preSim = RunService.PreSimulation or RunService.Heartbeat
+            simConn = preSim:Connect(function(dt)
+                local hum, seat, root = getSeatAndRoot()
+                if root and seat then
+                    if seat ~= old then
+                        local carContainer = Workspace:FindFirstChild('CarContainer')
+                        inCar = carContainer ~= nil
+                            and seat:IsDescendantOf(carContainer)
+                            and seat:IsA('VehicleSeat')
+                        if inCar then
+                            table.clear(welds)
+                            -- 记录车轮旋转件相对根部件的偏移，飞行时同步修正车轮
+                            pcall(function()
+                                for _, weld in seat.Parent.Parent.Wheels:QueryDescendants('Rotate') do
+                                    welds[weld] = root.CFrame:ToObjectSpace(weld.Part0.CFrame)
+                                end
+                            end)
+                        end
+                        old = seat
+                    end
+
+                    if inCar then
+                        local speed = tonumber(Options.CarFlySpeed and Options.CarFlySpeed.Value) or 60
+                        local camCF = Workspace.CurrentCamera or Camera
+                        root.AssemblyLinearVelocity = Vector3.new(0, 2.25, 0)
+
+                        if Toggles.CarFlyCameraMove and Toggles.CarFlyCameraMove.Value then
+                            local moveVec = getMoveVecFromCamera(camCF, hum.MoveDirection)
+                            root.CFrame = CFrame.lookAlong(root.Position, camCF.LookVector)
+                                * CFrame.new(Vector3.new(moveVec.X, up + down, moveVec.Z) * speed * dt)
+                        else
+                            root.CFrame = CFrame.lookAlong(root.Position, camCF.LookVector)
+                                + (hum.MoveDirection + Vector3.new(0, up + down, 0)) * speed * dt
+                        end
+
+                        for weld, offset in pairs(welds) do
+                            pcall(function() weld.Part0.CFrame = root.CFrame * offset end)
+                        end
+
+                        camCF.CameraSubject = hum
+                    end
+                end
+            end)
         end
     end
-
-    -- 2) 摇杆为空时回退到键盘
-    if moveX == 0 and moveZ == 0 then
-        if UserInputService:IsKeyDown(Enum.KeyCode.W) then moveZ = moveZ - 1 end
-        if UserInputService:IsKeyDown(Enum.KeyCode.S) then moveZ = moveZ + 1 end
-        if UserInputService:IsKeyDown(Enum.KeyCode.D) then moveX = moveX + 1 end
-        if UserInputService:IsKeyDown(Enum.KeyCode.A) then moveX = moveX - 1 end
-    end
-
-    -- 3) 垂直输入
-    local vertDir = 0
-    if UserInputService.KeyboardEnabled then
-        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then vertDir = vertDir + 1 end
-        if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
-            or UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
-            vertDir = vertDir - 1
-        end
-    end
-    if IS_MOBILE and vertDir == 0 then
-        local pitch = forward.Y
-        if math.abs(pitch) > 0.12 then vertDir = pitch * 2 end
-    end
-
-    -- 4) Flat 模式压平前/右向量
-    if mode == 'Flat / Level' then
-        forward = Vector3.new(forward.X, 0, forward.Z)
-        if forward.Magnitude > 0.001 then forward = forward.Unit
-        else forward = Vector3.new(0, 0, -1) end
-        right = Vector3.new(right.X, 0, right.Z)
-        if right.Magnitude > 0.001 then right = right.Unit end
-    end
-
-    -- 5) 合成方向（摇杆力度可微调速度）
-    local hDir = (forward * (-moveZ)) + (right * moveX)
-    local inputMag = Vector2.new(moveX, moveZ).Magnitude
-    if hDir.Magnitude > 0.001 then
-        hDir = hDir.Unit * math.min(1, inputMag)
-    else
-        hDir = Vector3.zero
-    end
-
-    return hDir, vertDir
-end
 
     if Toggles.CarFly then
         Toggles.CarFly:OnChanged(function()
-            if not Toggles.CarFly.Value then
+            if Toggles.CarFly.Value then
+                startCarFly()
+            else
                 stopCarFly()
             end
         end)
     end
 
-    RunService.RenderStepped:Connect(function()
-        if not (Toggles.CarFly and Toggles.CarFly.Value) then
-            if carFlyActive then
-                stopCarFly()
-            end
-            return
-        end
-
-        local char = LP.Character
-        local hum = char and char:FindFirstChildOfClass('Humanoid')
-        local seat = hum and hum.SeatPart
-
-        if not seat or not seat.Parent then
-            if carFlyActive then
-                stopCarFly()
-            end
-            return
-        end
-
-        local rootPart = seat.AssemblyRootPart or seat
-        local carModel = getVehicleFromSeat(seat) or (seat:IsA('Model') and seat or seat.Parent)
-
-        if not carFlyBV or carFlyBV.Parent ~= rootPart then
-            if carFlyBV then pcall(function() carFlyBV:Destroy() end) end
-            carFlyBV = Instance.new('BodyVelocity')
-            carFlyBV.Name = 'BoarsCarFlyVelocity'
-            carFlyBV.MaxForce = Vector3.new(9e9, 9e9, 9e9)
-            carFlyBV.Velocity = Vector3.zero
-            carFlyBV.Parent = rootPart
-        end
-
-        if not carFlyBG or carFlyBG.Parent ~= rootPart then
-            if carFlyBG then pcall(function() carFlyBG:Destroy() end) end
-            carFlyBG = Instance.new('BodyGyro')
-            carFlyBG.Name = 'BoarsCarFlyGyro'
-            carFlyBG.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
-            carFlyBG.P = 10000
-            carFlyBG.D = 500
-            carFlyBG.CFrame = rootPart.CFrame
-            carFlyBG.Parent = rootPart
-        end
-
-        carFlyActive = true
-        currentCarModel = carModel
-
-        -- Vehicle Noclip (Fly through walls, fences and gates)
-        if Toggles.CarFlyNoclip and Toggles.CarFlyNoclip.Value and carModel and carModel:IsA('Instance') then
-            for _, part in ipairs(carModel:GetDescendants()) do
-                if part:IsA('BasePart') and part ~= seat then
-                    if originalCanCollide[part] == nil then
-                        originalCanCollide[part] = part.CanCollide
-                    end
-                    part.CanCollide = false
-                end
-            end
-        elseif next(originalCanCollide) and not (Toggles.CarFlyNoclip and Toggles.CarFlyNoclip.Value) then
-            for part, canCollide in pairs(originalCanCollide) do
-                if part and part.Parent and part:IsA('BasePart') then
-                    pcall(function() part.CanCollide = canCollide end)
-                end
-            end
-            table.clear(originalCanCollide)
-        end
-
-        local mode = (Options.CarFlyMode and Options.CarFlyMode.Value) or 'Camera Relative'
-        local speed = (Options.CarFlySpeed and Options.CarFlySpeed.Value) or 100
-        local vertSpeed = (Options.CarFlyVertSpeed and Options.CarFlyVertSpeed.Value) or 60
-
-        local hDir, vertDir = getFlyDirection(mode)
-        local camCF = Camera.CFrame
-
-        if mode == 'Camera Relative' then
-            carFlyBG.CFrame = camCF
-        else
-            local look = camCF.LookVector
-            local flatLook = Vector3.new(look.X, 0, look.Z)
-            if flatLook.Magnitude > 0.001 then
-                carFlyBG.CFrame = CFrame.lookAt(rootPart.Position, rootPart.Position + flatLook.Unit)
-            end
-        end
-
-        local targetVelocity = (hDir * speed) + (Vector3.new(0, 1, 0) * (vertDir * vertSpeed))
-
-        if targetVelocity.Magnitude > 0.1 then
-            carFlyBV.Velocity = targetVelocity
-        else
-            carFlyBV.Velocity = Vector3.zero
+    if Options.CarFlyMode then
+        Options.CarFlyMode:OnChanged(function(val)
             pcall(function()
-                rootPart.AssemblyLinearVelocity = Vector3.zero
-                rootPart.AssemblyAngularVelocity = Vector3.zero
+                if Options.CarFlySpeed then Options.CarFlySpeed:SetVisible(val == 'CFrame') end
             end)
-        end
+            if Toggles.CarFly and Toggles.CarFly.Value then
+                Toggles.CarFly:SetValue(false)
+                Toggles.CarFly:SetValue(true)
+            end
+        end)
+        pcall(function()
+            if Options.CarFlySpeed then
+                Options.CarFlySpeed:SetVisible(Options.CarFlyMode.Value == 'CFrame')
+            end
+        end)
+    end
+
+    Library:OnUnload(function()
+        stopCarFly()
     end)
 end
 
@@ -24129,9 +25661,8 @@ local function hasLineOfSight(from, to, targetPlayer)
     local targetInVeh, targetVeh = targetPlayer and isInVehicle(targetPlayer)
     local myInVeh, myVeh = isInVehicle(LP)
 
-    -- Rage 穿车选项已随旧 Ragebot 一并移除，此处保持默认穿车行为
-    local shootThroughCars = true
-    local penMode = 'Windows & Non-Solid'
+    local shootThroughCars = (Toggles.RageBotShootThroughCars == nil) or Toggles.RageBotShootThroughCars.Value
+    local penMode = (Options.RageBotCarPenetration and Options.RageBotCarPenetration.Value) or 'Windows & Non-Solid'
 
     local excludeList = { LP.Character }
     if myVeh then
@@ -24207,7 +25738,7 @@ end
 local detectedCheaters = setmetatable({}, { __mode = 'k' })
 
 local function FindNearestTarget()
-    if not Toggles.SilentAim.Value and not (Toggles.TargetESP and Toggles.TargetESP.Value) then return nil end
+    if not Toggles.SilentAim.Value and not Toggles.RageBot.Value and not (Toggles.TargetESP and Toggles.TargetESP.Value) then return nil end
     local root = LP.Character and LP.Character:FindFirstChild('HumanoidRootPart')
     if not root then return nil end
 
@@ -24218,8 +25749,10 @@ local mousePos = getAimCenter() -- 移动端用屏幕中心
 local rootPos = root.Position
 
     local tool = LP.Character and LP.Character:FindFirstChildOfClass('Tool')
-    local maxDist = Options.MaxDistance.Value
+    local maxDist = (Toggles.RageBot.Value and tool and tool:GetAttribute('Range')) or Options.MaxDistance.Value
 
+    local prioritizeCheaters = Toggles.RageBotPrioritizeCheaters and Toggles.RageBotPrioritizeCheaters.Value
+    local bestCheaterPart, bestCheaterMetric = nil, math.huge
 
     for _, player in Players:GetPlayers() do
         if IsValidTarget(player) then
@@ -24244,7 +25777,12 @@ local rootPos = root.Position
                         continue
                     end
                 end
-                if Toggles.SilentAim360.Value then
+                local isCheater = prioritizeCheaters and (detectedCheaters[player] ~= nil)
+                if Toggles.SilentAim360.Value or Toggles.RageBot.Value then
+                    if isCheater and dist < bestCheaterMetric then
+                        bestCheaterMetric = dist
+                        bestCheaterPart = part
+                    end
                     if dist < bestFOV then
                         bestFOV = dist
                         bestPart = part
@@ -24253,6 +25791,10 @@ local rootPos = root.Position
                     local sp, onScreen = Camera:WorldToViewportPoint(part.Position)
                     if onScreen then
                         local fov = (Vector2.new(sp.X, sp.Y) - mousePos).Magnitude
+                        if isCheater and fov < bestCheaterMetric then
+                            bestCheaterMetric = fov
+                            bestCheaterPart = part
+                        end
                         if fov < bestFOV then
                             bestFOV = fov
                             bestPart = part
@@ -24262,9 +25804,241 @@ local rootPos = root.Position
             end
         end
     end
+    if bestCheaterPart then
+        return bestCheaterPart
+    end
     return bestPart
 end
 
+-- ====================== HVH RESOLVER ENGINE ======================
+local resolveTarget = nil
+
+do
+    local resolverData = setmetatable({}, { __mode = 'k' })
+
+    -- Background tracker for players (velocity derivation & spin/jitter detection)
+    RunService.Heartbeat:Connect(function()
+        if not (Toggles.Resolver and Toggles.Resolver.Value) then return end
+        local now = tick()
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LP and p.Parent == Players then
+                local char = p.Character
+                local hrp = char and char:FindFirstChild('HumanoidRootPart')
+                local head = char and char:FindFirstChild('Head')
+
+                if hrp and head and isAlive(p) then
+                    local hrpPos = hrp.Position
+                    local headPos = head.Position
+
+                    local data = resolverData[p]
+                    if not data or data.char ~= char then
+                        data = {
+                            char = char,
+                            lastPos = hrpPos,
+                            lastTick = now,
+                            derivedVel = Vector3.zero,
+                            lastHeadRel = Vector2.new(headPos.X - hrpPos.X, headPos.Z - hrpPos.Z),
+                            lastAngle = math.atan2(headPos.Z - hrpPos.Z, headPos.X - hrpPos.X),
+                            angularVelocity = 0,
+                            isSpinbot = false,
+                            isDesync = false,
+                            missCount = 0,
+                            hitCount = 0,
+                            stage = 1,
+                            lastShotTick = 0,
+                            pendingHit = false,
+                            statusText = 'Tracking',
+                        }
+                        resolverData[p] = data
+                    else
+                        local dt = now - data.lastTick
+                        if dt >= 0.015 and dt <= 0.25 then
+                            -- 1. True velocity derivation
+                            local delta = hrpPos - data.lastPos
+                            local instVel = delta / dt
+                            data.derivedVel = data.derivedVel:Lerp(instVel, 0.4)
+
+                            -- 2. Spinbot & Jitter Anti-Aim Detection
+                            local headRel = Vector2.new(headPos.X - hrpPos.X, headPos.Z - hrpPos.Z)
+                            local curAngle = math.atan2(headRel.Y, headRel.X)
+                            local deltaAngle = curAngle - data.lastAngle
+                            while deltaAngle > math.pi do deltaAngle = deltaAngle - (math.pi * 2) end
+                            while deltaAngle < -math.pi do deltaAngle = deltaAngle + (math.pi * 2) end
+
+                            local angSpeed = math.abs(deltaAngle) / dt
+                            data.angularVelocity = (data.angularVelocity * 0.7) + (angSpeed * 0.3)
+
+                            -- Over 3.5 rad/s indicates artificial spinbot/anti-aim
+                            if data.angularVelocity > 3.5 then
+                                data.isSpinbot = true
+                            elseif data.angularVelocity < 1.0 then
+                                data.isSpinbot = false
+                            end
+
+                            -- 3. CFrame / Void Desync check
+                            local isUnderground = hrpPos.Y < -40
+                            local isCheater = detectedCheaters and (detectedCheaters[p] ~= nil)
+                            data.isDesync = isUnderground or isCheater
+
+                            data.lastAngle = curAngle
+                            data.lastHeadRel = headRel
+                            data.lastPos = hrpPos
+                            data.lastTick = now
+
+                            -- 4. Check pending miss timeout (no hit registered after 0.35s)
+                            if data.pendingHit and (now - data.lastShotTick) > 0.35 then
+                                data.pendingHit = false
+                                data.missCount = data.missCount + 1
+                                data.stage = (data.stage % 4) + 1
+                                data.statusText = string.format('暴力破解 [阶段 %d]', data.stage)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end)
+
+    Players.PlayerRemoving:Connect(function(p)
+        resolverData[p] = nil
+    end)
+
+    -- Hook confirmed hits from damage/hitmarkers to reward successful stage
+    _G.BoarsResolverConfirmHit = function(targetPlayer)
+        if targetPlayer and resolverData[targetPlayer] then
+            local data = resolverData[targetPlayer]
+            data.pendingHit = false
+            data.hitCount = data.hitCount + 1
+            data.missCount = 0
+            data.statusText = '已解析 [确认命中]'
+        end
+    end
+
+    resolveTarget = function(targetPlayer, targetPart, origin)
+        if not (Toggles.Resolver and Toggles.Resolver.Value) then
+            return targetPart.Position, targetPart
+        end
+        if not targetPlayer or not targetPlayer.Character or not targetPart then
+            return targetPart and targetPart.Position or Vector3.zero, targetPart
+        end
+
+        local char = targetPlayer.Character
+        local hrp = char:FindFirstChild('HumanoidRootPart')
+        local head = char:FindFirstChild('Head')
+        if not hrp then
+            return targetPart.Position, targetPart
+        end
+
+        local data = resolverData[targetPlayer]
+        if data then
+            data.pendingHit = true
+            data.lastShotTick = tick()
+        end
+
+        local mode = Options.ResolverMode and Options.ResolverMode.Value or 'Adaptive Auto'
+        local ping = 0.05
+        pcall(function()
+            local pingVal = game:GetService('Stats').Network.ServerStatsItem['Data Ping']:GetValue()
+            if pingVal and pingVal > 0 then
+                ping = math.clamp(pingVal / 1000, 0.02, 0.3)
+            end
+        end)
+
+        local resolvedPos = targetPart.Position
+        local resolvedPart = targetPart
+
+        local isSpin = data and (data.isSpinbot or data.angularVelocity > 3.0)
+
+        -- 1. Axis Pivot Resolution (Anti-Spinbot)
+        if mode == 'Axis Pivot (Anti-Spin)' or (mode == 'Adaptive Auto' and isSpin and (data and data.missCount or 0) == 0) then
+            if targetPart.Name == 'Head' and hrp then
+                resolvedPos = Vector3.new(hrp.Position.X, head and head.Position.Y or (hrp.Position.Y + 1.5), hrp.Position.Z)
+                resolvedPart = targetPart
+                if data then data.statusText = '已解析 [轴心旋转]' end
+            else
+                resolvedPos = hrp.Position
+                resolvedPart = hrp
+                if data then data.statusText = '已解析 [躯干中心]' end
+            end
+
+        -- 2. Velocity Prediction Resolution
+        elseif mode == 'Velocity Prediction' then
+            local vel = (data and data.derivedVel) or (hrp.AssemblyLinearVelocity or hrp.Velocity)
+            if vel.Magnitude < 200 then
+                resolvedPos = targetPart.Position + (vel * (ping + 0.03))
+                resolvedPart = targetPart
+                if data then data.statusText = '已解析 [速度外推]' end
+            end
+
+        -- 3. Bruteforce / Adaptive Cycle Resolution
+        else
+            local stage = (data and data.stage) or 1
+            local missCount = (data and data.missCount) or 0
+
+            if missCount > 0 or mode == 'Bruteforce' then
+                if stage == 1 then
+                    -- Stage 1: Absolute Center Mass (HRP)
+                    resolvedPos = hrp.Position
+                    resolvedPart = hrp
+                    if data then data.statusText = '已解析 [暴力·躯干]' end
+                elseif stage == 2 then
+                    -- Stage 2: Head Axis Alignment
+                    resolvedPos = Vector3.new(hrp.Position.X, head and head.Position.Y or (hrp.Position.Y + 1.5), hrp.Position.Z)
+                    resolvedPart = head or hrp
+                    if data then data.statusText = '已解析 [暴力·轴]' end
+                elseif stage == 3 then
+                    -- Stage 3: Inverted Yaw Projection (Anti-Backward / Anti-Fake)
+                    if head then
+                        local offset = head.Position - hrp.Position
+                        resolvedPos = hrp.Position - Vector3.new(offset.X, -offset.Y, offset.Z)
+                        resolvedPart = head
+                    else
+                        resolvedPos = hrp.Position
+                        resolvedPart = hrp
+                    end
+                    if data then data.statusText = '已解析 [反向偏航]' end
+                elseif stage == 4 then
+                    -- Stage 4: Velocity Lead Clamped
+                    local vel = (data and data.derivedVel) or Vector3.zero
+                    resolvedPos = targetPart.Position + (vel * ping)
+                    resolvedPart = targetPart
+                    if data then data.statusText = '已解析 [提前量外推]' end
+                end
+            else
+                -- Zero misses: smart default
+                if isSpin then
+                    resolvedPos = Vector3.new(hrp.Position.X, head and head.Position.Y or (hrp.Position.Y + 1.5), hrp.Position.Z)
+                    resolvedPart = head or targetPart
+                    if data then data.statusText = '已解析 [反自旋]' end
+                elseif data and data.derivedVel.Magnitude > 12 then
+                    resolvedPos = targetPart.Position + (data.derivedVel * (ping + 0.02))
+                    resolvedPart = targetPart
+                    if data then data.statusText = '已解析 [追踪中]' end
+                else
+                    resolvedPos = targetPart.Position
+                    resolvedPart = targetPart
+                end
+            end
+        end
+
+        -- Line-of-sight safety check on resolved position
+        if not hasLineOfSight(origin, resolvedPos, targetPlayer) then
+            resolvedPos = targetPart.Position
+            resolvedPart = targetPart
+        end
+
+        if data and Toggles.ResolverLog and Toggles.ResolverLog.Value then
+            if (data.isSpinbot or (data.missCount or 0) > 0) and (tick() - (data.lastNotify or 0)) > 6 then
+                data.lastNotify = tick()
+                pcall(function()
+                    Library:Notify(string.format('[解析] %s → %s', targetPlayer.DisplayName or targetPlayer.Name, data.statusText), 3)
+                end)
+            end
+        end
+
+        return resolvedPos, resolvedPart
+    end
+end
 
 -- Custom Crosshair
 local crosshairLines = {}
@@ -24505,6 +26279,7 @@ Toggles.FOVFill:OnChanged(function()
 end)
 
 local targetPartCache = nil
+local rageTargetPart = nil
 
 -- ====================== TARGET ESP SYSTEM (MINECRAFT STYLE) ======================
 local function getCustomOrLocal(name, absPath, fallback)
@@ -24756,7 +26531,8 @@ local function updateTargetESP(dt)
         return
     end
 
-    local targetPart = (targetPartCache and targetPartCache.Parent and targetPartCache)
+    local targetPart = (Toggles.RageBot and Toggles.RageBot.Value and rageTargetPart and rageTargetPart.Parent and rageTargetPart)
+        or (targetPartCache and targetPartCache.Parent and targetPartCache)
 
     if not targetPart then
         hideAllTargetESP()
@@ -25078,6 +26854,16 @@ local function updateTargetESP(dt)
     end
 end
 
+local rageIndicatorText = Drawing.new('Text')
+rageIndicatorText.Size = 16
+rageIndicatorText.Color = Color3.new(1, 1, 1)
+rageIndicatorText.Center = true
+rageIndicatorText.Outline = true
+rageIndicatorText.OutlineColor = Color3.new(0, 0, 0)
+rageIndicatorText.Font = 2
+rageIndicatorText.Position = Vector2.new(0, 0)
+rageIndicatorText.Visible = false
+rageIndicatorText.ZIndex = 31
 
 RunService.RenderStepped:Connect(function(dt)
     fovRotOffset = fovRotOffset + Options.FOVRotSpeed.Value * dt
@@ -25090,9 +26876,50 @@ RunService.RenderStepped:Connect(function(dt)
             updateCrosshair()
         end
     end
-    targetPartCache = (Toggles.SilentAim.Value or (Toggles.TargetESP and Toggles.TargetESP.Value) or (Toggles.TargetHUD and Toggles.TargetHUD.Value)) and FindNearestTarget() or nil
+    targetPartCache = (Toggles.SilentAim.Value or Toggles.RageBot.Value or (Toggles.TargetESP and Toggles.TargetESP.Value) or (Toggles.TargetHUD and Toggles.TargetHUD.Value)) and FindNearestTarget() or nil
     updateTargetESP(dt)
 
+    if Toggles.RageBot.Value and rageIndicatorText then
+        local mousePos = UserInputService:GetMouseLocation()
+        rageIndicatorText.Position = Vector2.new(mousePos.X, mousePos.Y + 25)
+
+        local tool = LP.Character and LP.Character:FindFirstChildOfClass('Tool')
+        local isGun = tool and (
+            tool:GetAttribute('ToolType') == 'Gun'
+            or (gunConfigs and gunConfigs[tool.Name])
+            or tool:FindFirstChild('Muzzle')
+        )
+        if tool and isGun then
+            local ammo = tool:GetAttribute('Local_CurrentAmmo') or tool:GetAttribute('CurrentAmmo') or 0
+            local isReloading = ((tool:GetAttribute('Local_ReloadSession') or 0) > 0) and (ammo <= 0)
+            if isReloading then
+                rageIndicatorText.Text = tool.Name .. "  换弹中…"
+                rageIndicatorText.Color = Color3.fromRGB(255, 200, 50)
+            else
+                local cfg = gunConfigs and gunConfigs[tool.Name]
+                local maxAmmo = tool:GetAttribute('MaxAmmo') or (cfg and cfg.maxAmmo) or 0
+                local stored = tool:GetAttribute('StoredAmmo')
+                if cfg and cfg.behavior == 'Sniper' and stored then
+                    rageIndicatorText.Text = tool.Name .. "  " .. ammo .. " | " .. stored
+                else
+                    rageIndicatorText.Text = tool.Name .. "  " .. ammo .. " / " .. maxAmmo
+                end
+                if ammo <= 0 then
+                    rageIndicatorText.Color = Color3.fromRGB(255, 70, 70)
+                elseif ammo <= maxAmmo * 0.25 then
+                    rageIndicatorText.Color = Color3.fromRGB(255, 200, 50)
+                else
+                    rageIndicatorText.Color = Color3.fromRGB(100, 255, 130)
+                end
+            end
+        elseif tool then
+            rageIndicatorText.Text = tool.Name
+            rageIndicatorText.Color = Color3.fromRGB(180, 180, 180)
+        else
+            rageIndicatorText.Text = "无武器"
+            rageIndicatorText.Color = Color3.fromRGB(120, 120, 120)
+        end
+    end
 end)
 
 -- ====================== PARTICLES SYSTEM (MINECRAFT STYLE) ======================
@@ -25823,6 +27650,9 @@ local oldNamecall
             if targetPartCache then
                 local targetPlayer = targetPartCache.Parent and Players.GetPlayerFromCharacter(Players, targetPartCache.Parent)
                 local aimPos = targetPartCache.Position
+                if resolveTarget and Toggles.Resolver and Toggles.Resolver.Value and targetPlayer then
+                    aimPos, targetPartCache = resolveTarget(targetPlayer, targetPartCache, args[1])
+                end
                 local dir = (aimPos - args[1]).Unit * args[2].Magnitude
                 local inVeh, veh = targetPlayer and isInVehicle(targetPlayer)
                 local origFilter = raycastParams.FilterDescendantsInstances
@@ -26507,14 +28337,9 @@ GunTracers.createTaser = function(p1, p2)
     return oldCreateTaser(p1, p2)
 end
 
--- [面包RAGE桥接] 把带自定义弹道钩子的弹道绘制暴露给 RAGE 移植块，
--- RAGE（发包开火）也能走 视觉>弹道 的子弹弹道 / 狙击弹道 / 电击枪弹道渲染
-_G.WXGunTracers = {
-    createBullet = GunTracers.createBullet,
-    createSniper = GunTracers.createSniper,
-    createTaser = GunTracers.createTaser,
-}
-
+-- Rage Bot (v2)
+local rageBotRunning = false
+local rageBotLastShot = 0
 
 local calculateModifiedFireRate
 
@@ -27274,6 +29099,8 @@ local function hookDamageTracker(player)
                     or (lastShotInfo.targetPlayer == player and (now - lastShotInfo.tick) <= 1.0)
 
                 if isOurHit then
+                    if _G.WXAntiDodge then pcall(_G.WXAntiDodge.OnHit, player) end
+                    if _G.BoarsResolverConfirmHit then pcall(_G.BoarsResolverConfirmHit, player) end
                     local isKill = (newHealth <= 0 and prevHealth > 0)
                     if isKill and Toggles.Killsound and Toggles.Killsound.Value then
                         if not hum:GetAttribute('KillSoundFired') then
@@ -27420,6 +29247,56 @@ local function isPlayerTased(player)
     return false
 end
 
+-- Threat classification: Lethal threat vs Ordinary inmate
+local function isLethalThreat(targetPlayer)
+    if targetPlayer == LP then return false end
+
+    -- 白名单 / 黑名单过滤：白名单永不打，黑名单只打名单里的人
+    if WXTargetFilterAllow and not WXTargetFilterAllow(targetPlayer) then return false end
+    if not isAlive(targetPlayer) then
+        -- 反自动躲避：无敌目标仍算威胁（锁定但不开火），什么时候打交给开火门控
+        local lockable = _G.WXAntiDodge and _G.WXAntiDodge.IsLockable and _G.WXAntiDodge.IsLockable(targetPlayer)
+        if not lockable then return false end
+    end
+    if not isAlive(LP) then return false end
+
+    -- 队伍检测：同队 / 同职务（含未同步的阵营）一律不视为可攻击目标
+    if Toggles.RageTeamCheck and Toggles.RageTeamCheck.Value and WXTeam.IsTeammate(targetPlayer, true) then
+        return false
+    end
+
+    local myTeam = LP.Team
+    local theirTeam = targetPlayer.Team
+    if myTeam == theirTeam then return false end
+
+    if myTeam == Teams.Guards then
+        if theirTeam == Teams.Criminals or (theirTeam and theirTeam.Name == 'Criminals') then
+            return true
+        end
+        if theirTeam == Teams.Inmates and targetPlayer.Character and targetPlayer.Character:GetAttribute('Hostile') then
+            return true
+        end
+        return false
+    elseif myTeam == Teams.Criminals then
+        if theirTeam == Teams.Guards then
+            return true
+        end
+        if theirTeam == Teams.Inmates then
+            local attackInmates = (Toggles.RageBotTargetInmatesAsCrim and Toggles.RageBotTargetInmatesAsCrim.Value)
+            return attackInmates == true
+        end
+        return true
+    else
+        if theirTeam == Teams.Guards then
+            return true
+        end
+        if theirTeam == Teams.Criminals then
+            local attackCrims = (Toggles.RageBotTargetInmatesAsCrim and Toggles.RageBotTargetInmatesAsCrim.Value)
+            return attackCrims == true
+        end
+        return true
+    end
+end
 
 local knownGunNames = {
     ['AK-47']=true, ['M4A1']=true, ['MP5']=true, ['M9']=true,
@@ -27427,8 +29304,316 @@ local knownGunNames = {
     ['FAL']=true, ['Taser']=true,
 }
 
+local function getInventoryGun(name)
+    if LP.Character then
+        local t = LP.Character:FindFirstChild(name)
+        if t and t:IsA('Tool') then return t end
+    end
+    local bp = LP:FindFirstChildOfClass('Backpack') or LP:FindFirstChild('Backpack')
+    if bp then
+        local t = bp:FindFirstChild(name)
+        if t and t:IsA('Tool') then return t end
+    end
+    return nil
+end
 
+local function canBeDamaged(targetPlayer)
+    return isLethalThreat(targetPlayer)
+end
 
+-- Quick threat checks
+local function findQuickLethalThreat()
+    local root = LP.Character and LP.Character:FindFirstChild('HumanoidRootPart')
+    if not root then return nil end
+    local myPos = root.Position
+    local origin = getLagCompensatedOrigin()
+    for _, p in Players:GetPlayers() do
+        if isLethalThreat(p) then
+            local char = p.Character
+            local hrp = char and char:FindFirstChild('HumanoidRootPart')
+            local head = char and char:FindFirstChild('Head')
+            if hrp then
+                local dist = (hrp.Position - myPos).Magnitude
+                if dist <= 1200 then
+                    if hasLineOfSight(origin, hrp.Position, p) or (head and hasLineOfSight(origin, head.Position, p)) then
+                        return p
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+-- Auto Detect Cheaters Background Engine
+do
+    local playerTrack = {}
+    local cheaterRayParams = RaycastParams.new()
+    cheaterRayParams.FilterType = Enum.RaycastFilterType.Exclude
+    cheaterRayParams.IgnoreWater = true
+
+    task.spawn(function()
+        while true do
+            task.wait(0.25)
+            if Toggles.AutoDetectCheaters and Toggles.AutoDetectCheaters.Value then
+                local now = tick()
+                local myChar = LP.Character
+                for _, p in ipairs(Players:GetPlayers()) do
+                    if p ~= LP and p.Parent == Players then
+                        local char = p.Character
+                        local hrp = char and char:FindFirstChild('HumanoidRootPart')
+                        local hum = char and char:FindFirstChildOfClass('Humanoid')
+
+                        if hrp and hum and hum.Health > 0 and isAlive(p) then
+                            local inVeh = isInVehicle(p)
+                            local pos = hrp.Position
+                            local vel = hrp.AssemblyLinearVelocity or hrp.Velocity
+
+                            local track = playerTrack[p]
+                            if not track or track.char ~= char then
+                                track = {
+                                    char = char,
+                                    lastPos = pos,
+                                    lastTick = now,
+                                    airTime = 0,
+                                    speedStrikes = 0,
+                                    lastNotify = 0,
+                                    wasInVeh = inVeh,
+                                }
+                                playerTrack[p] = track
+                            else
+                                local dt = now - track.lastTick
+                                if dt >= 0.15 and dt <= 1.5 then
+                                    local flagReason = nil
+
+                                    -- 1. Void / Underground godmode check
+                                    if pos.Y < -65 then
+                                        flagReason = '虚空 / 地下绕过'
+                                    end
+
+                                    -- 2. Teleportation check (instant distance skip)
+                                    local totalDist = (pos - track.lastPos).Magnitude
+                                    if not flagReason and not inVeh and not track.wasInVeh and pos.Y > -50 and track.lastPos.Y > -50 then
+                                        if totalDist > 140 and dt <= 0.6 then
+                                            flagReason = '瞬移'
+                                        end
+                                    end
+
+                                    -- 3. Speedhack check (horizontal displacement speed > 110 studs/s)
+                                    if not flagReason and not inVeh and not track.wasInVeh then
+                                        local horizDist = Vector2.new(pos.X - track.lastPos.X, pos.Z - track.lastPos.Z).Magnitude
+                                        local horizSpeed = horizDist / dt
+                                        if horizSpeed > 110 then
+                                            track.speedStrikes = track.speedStrikes + 1
+                                            if track.speedStrikes >= 2 or horizSpeed > 160 then
+                                                flagReason = '加速（' .. math.floor(horizSpeed) .. ' 格/秒）'
+                                            end
+                                        else
+                                            track.speedStrikes = math.max(0, track.speedStrikes - 1)
+                                        end
+                                    end
+
+                                    -- 4. Air Fly / Zero-G Hover check
+                                    if not flagReason and not inVeh and pos.Y > -30 then
+                                        local filterList = { char }
+                                        if myChar then table.insert(filterList, myChar) end
+                                        cheaterRayParams.FilterDescendantsInstances = filterList
+                                        local groundRay = Workspace:Raycast(pos, Vector3.new(0, -32, 0), cheaterRayParams)
+                                        if not groundRay then
+                                            if vel.Y > -8 then
+                                                track.airTime = track.airTime + dt
+                                                if track.airTime >= 2.5 then
+                                                    flagReason = '飞行 / 空中悬停'
+                                                end
+                                            else
+                                                track.airTime = 0
+                                            end
+                                        else
+                                            track.airTime = 0
+                                        end
+                                    else
+                                        track.airTime = 0
+                                    end
+
+                                    -- Flagging and Notification
+                                    if flagReason then
+                                        local isNew = not detectedCheaters[p]
+                                        detectedCheaters[p] = { reason = flagReason, time = now }
+                                        if (isNew or (now - track.lastNotify) > 15) and Toggles.CheaterNotify and Toggles.CheaterNotify.Value then
+                                            track.lastNotify = now
+                                            pcall(function()
+                                                Library:Notify(string.format('[检测到脚本] %s：%s', p.DisplayName or p.Name, flagReason), 5)
+                                            end)
+                                        end
+                                    end
+                                end
+
+                                track.lastPos = pos
+                                track.lastTick = now
+                                track.wasInVeh = inVeh
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end)
+
+    Players.PlayerRemoving:Connect(function(p)
+        detectedCheaters[p] = nil
+        playerTrack[p] = nil
+    end)
+
+    if Toggles.AutoDetectCheaters then
+        Toggles.AutoDetectCheaters:OnChanged(function()
+            if not Toggles.AutoDetectCheaters.Value then
+                table.clear(detectedCheaters)
+            end
+        end)
+    end
+end
+
+local function findRageBotTargets(scanRange)
+    local root = LP.Character and LP.Character:FindFirstChild('HumanoidRootPart')
+    if not root then return nil, nil, nil end
+    local myPos = root.Position
+    local origin = getLagCompensatedOrigin()
+
+    local prioritizeCheaters = Toggles.RageBotPrioritizeCheaters and Toggles.RageBotPrioritizeCheaters.Value
+    local teamCheck = Toggles.RageTeamCheck and Toggles.RageTeamCheck.Value
+    local bestCheater, bestCheaterDist, bestCheaterPart = nil, scanRange or 1500, nil
+    local bestLethal, bestLethalDist, bestLethalPart = nil, scanRange or 1500, nil
+
+    for _, player in Players:GetPlayers() do
+        local char = player.Character
+        if teamCheck and WXTeam.IsTeammate(player, true) then
+            continue
+        end
+        if WXTargetFilterAllow and not WXTargetFilterAllow(player) then
+            continue
+        end
+        if char and (isAlive(player) or (_G.WXAntiDodge and _G.WXAntiDodge.IsLockable and _G.WXAntiDodge.IsLockable(player))) then
+            local hrp = char:FindFirstChild('HumanoidRootPart')
+            local head = char:FindFirstChild('Head')
+            if hrp then
+                local dist = (hrp.Position - myPos).Magnitude
+                local inVeh = isInVehicle(player)
+                local hrpPos = hrp.Position
+                local headPos = head and head.Position
+                local targetPart = nil
+
+                if inVeh then
+                    if headPos and hasLineOfSight(origin, headPos, player) then
+                        targetPart = head
+                    elseif hasLineOfSight(origin, hrpPos, player) then
+                        targetPart = hrp
+                    end
+                else
+                    if hasLineOfSight(origin, hrpPos, player) then
+                        targetPart = hrp
+                    elseif headPos and hasLineOfSight(origin, headPos, player) then
+                        targetPart = head
+                    end
+                end
+
+                if targetPart then
+                    local isLethal = isLethalThreat(player)
+                    local isCheater = detectedCheaters[player] ~= nil
+
+                    if prioritizeCheaters and isCheater and (isLethal or (player.Team ~= LP.Team and LP.Team ~= Teams.Guards)) then
+                        if dist < bestCheaterDist then
+                            bestCheaterDist = dist
+                            bestCheater = player
+                            bestCheaterPart = targetPart
+                        end
+                    end
+
+                    if isLethal and dist < bestLethalDist then
+                        bestLethalDist = dist
+                        bestLethal = player
+                        bestLethalPart = targetPart
+                    end
+                end
+            end
+        end
+    end
+
+    if bestCheater then
+        return bestCheater, bestCheaterDist, bestCheaterPart
+    end
+    return bestLethal, bestLethalDist, bestLethalPart
+end
+
+-- 暴力模式：收集范围内所有可击杀目标（按距离排序，脚本优先）
+local function findAllRageBotTargets(scanRange)
+    local root = LP.Character and LP.Character:FindFirstChild('HumanoidRootPart')
+    if not root then return {} end
+    local myPos = root.Position
+    local origin = getLagCompensatedOrigin()
+    local prioritizeCheaters = Toggles.RageBotPrioritizeCheaters and Toggles.RageBotPrioritizeCheaters.Value
+    local isBrutal = Toggles.RageBotBrutal and Toggles.RageBotBrutal.Value
+    local teamCheck = Toggles.RageTeamCheck and Toggles.RageTeamCheck.Value
+    local results = {}
+
+    for _, player in Players:GetPlayers() do
+        local char = player.Character
+        if teamCheck and WXTeam.IsTeammate(player, true) then
+            continue
+        end
+        if WXTargetFilterAllow and not WXTargetFilterAllow(player) then
+            continue
+        end
+        if char and (isAlive(player) or (_G.WXAntiDodge and _G.WXAntiDodge.IsLockable and _G.WXAntiDodge.IsLockable(player))) then
+            local hrp = char:FindFirstChild('HumanoidRootPart')
+            local head = char:FindFirstChild('Head')
+            if hrp then
+                local dist = (hrp.Position - myPos).Magnitude
+                if dist <= (scanRange or 1500) then
+                    local inVeh = isInVehicle(player)
+                    local hrpPos = hrp.Position
+                    local headPos = head and head.Position
+                    local targetPart = nil
+
+                    if isBrutal then
+                        -- 暴力模式：爆头优先
+                        if headPos and hasLineOfSight(origin, headPos, player) then
+                            targetPart = head
+                        elseif hasLineOfSight(origin, hrpPos, player) then
+                            targetPart = hrp
+                        end
+                    elseif inVeh then
+                        if headPos and hasLineOfSight(origin, headPos, player) then
+                            targetPart = head
+                        elseif hasLineOfSight(origin, hrpPos, player) then
+                            targetPart = hrp
+                        end
+                    else
+                        if hasLineOfSight(origin, hrpPos, player) then
+                            targetPart = hrp
+                        elseif headPos and hasLineOfSight(origin, headPos, player) then
+                            targetPart = head
+                        end
+                    end
+
+                    if targetPart and (isLethalThreat(player) or (prioritizeCheaters and detectedCheaters[player] ~= nil)) then
+                        table.insert(results, { player = player, dist = dist, part = targetPart })
+                    end
+                end
+            end
+        end
+    end
+
+    table.sort(results, function(a, b)
+        if prioritizeCheaters then
+            local ac = detectedCheaters[a.player] ~= nil
+            local bc = detectedCheaters[b.player] ~= nil
+            if ac ~= bc then return ac end
+        end
+        return a.dist < b.dist
+    end)
+
+    return results
+end
 
 local lastShotTick = 0
 
@@ -27495,7 +29680,7 @@ end
 local function fire(tool, targetPart, cfg, instant)
     local char = LP.Character
     local hum = char and char:FindFirstChildOfClass('Humanoid')
-    if isInVehicle(LP) or (hum and hum.SeatPart) then
+    if (Toggles.RageBotDisableInVehicle == nil or Toggles.RageBotDisableInVehicle.Value) and (isInVehicle(LP) or (hum and hum.SeatPart)) then
         return false
     end
 
@@ -27515,6 +29700,9 @@ local function fire(tool, targetPart, cfg, instant)
     local targetPos = targetPart.Position
     local targetPlayer = Players:GetPlayerFromCharacter(targetPart.Parent)
 
+    if resolveTarget and Toggles.Resolver and Toggles.Resolver.Value and targetPlayer then
+        targetPos, targetPart = resolveTarget(targetPlayer, targetPart, origin)
+    end
 
     if not hasLineOfSight(origin, targetPos, targetPlayer) then
         if targetPlayer and targetPlayer.Character then
@@ -27531,6 +29719,12 @@ local function fire(tool, targetPart, cfg, instant)
         end
     end
 
+    -- 反自动躲避：被标记为自动躲避的目标按实测速度补提前量（视线判断用真实位置，只偏移命中点）
+    if targetPlayer and _G.WXAntiDodge
+        and not (Toggles.Resolver and Toggles.Resolver.Value) then
+        local lead = _G.WXAntiDodge.GetLeadOffset(targetPlayer, getNetworkPingSeconds())
+        if lead then targetPos = targetPos + lead end
+    end
 
     local shootOrigin = origin
 
@@ -27542,11 +29736,19 @@ local function fire(tool, targetPart, cfg, instant)
     -- 服务端在同一帧内逐条射线结算，等于「一包多杀」，且没有包间延迟。
     local projectiles = cfg.projectiles or 1
     local extraBullets = 0
+    if Toggles.RageMultiPacket and Toggles.RageMultiPacket.Value then
+        extraBullets = extraBullets + math.floor((Options.RageMultiPacketCount and Options.RageMultiPacketCount.Value) or 3) - 1
+    end
     if Toggles.DoubleTap and Toggles.DoubleTap.Value then
         local dtMode = (Options.DoubleTapWeapon and Options.DoubleTapWeapon.Value) or 'Remington 870 Only'
         if dtMode == 'All Guns' or (tool and tool.Name == 'Remington 870') then
             extraBullets = extraBullets + 1
         end
+    end
+    -- 反自动躲避：无敌刚结束的那一发直接打包补枪，一次 FireServer 全送出去
+    if targetPlayer and _G.WXAntiDodge then
+        local penalty = _G.WXAntiDodge.TakePenaltyShots(targetPlayer)
+        if penalty > 0 then extraBullets = extraBullets + penalty end
     end
     -- 单包上限：超过 12 条射线服务端容易判定异常包直接丢弃，反而一发不中
     extraBullets = math.clamp(extraBullets, 0, math.max(0, 12 - projectiles))
@@ -27559,8 +29761,13 @@ local function fire(tool, targetPart, cfg, instant)
     shootOrigin = getLagCompensatedOrigin()
 
     -- [节流防吞包] 同一把枪的出包间隔小于服务端冷却时，后续包会被排队或丢弃。
-    -- 叠加「ping 自适应最低间隔」（ping 越高自动放慢），宁可慢一点也不发空包。
+    -- 普通模式 fireRate 本身就是间隔；暴力模式保留 RageBrutalDelay 的节奏，
+    -- 但叠加「ping 自适应最低间隔」（ping 越高自动放慢），宁可慢一点也不发空包。
     local minInterval = cfg.fireRate or 0.1
+    if Toggles.RageBotBrutal and Toggles.RageBotBrutal.Value and Toggles.RageBot and Toggles.RageBot.Value then
+        minInterval = (Options.RageBrutalDelay and Options.RageBrutalDelay.Value) or 0.01
+        minInterval = math.max(minInterval, math.max(getNetworkPingSeconds() * 0.4, 0.03))
+    end
     local waitMore = ((_G.WXRagePacket.clock[tool] or 0) + minInterval) - tick()
     if waitMore > 0 then
         task.wait(waitMore)
@@ -27581,6 +29788,10 @@ local function fire(tool, targetPart, cfg, instant)
     isRageFiring = true
     pcall(function() ShootEvent:FireServer(t) end)
     isRageFiring = false
+    -- 反躲避：记录这次出包，用于判定「空枪 / 受击瞬间位移」
+    if targetPlayer and _G.WXAntiDodge then
+        pcall(_G.WXAntiDodge.OnShot, targetPlayer)
+    end
     -- 命中粒子已由下面的 GunTracers.createXxx 在 isOurBullet 分支内触发，
     -- 这里再调一次 = 每发凭空多生成一份粒子（默认 15 个 Part）
 
@@ -27636,7 +29847,9 @@ local function fire(tool, targetPart, cfg, instant)
     end
 
     local waitDelay = cfg.fireRate
-    if Toggles.FireRateChanger and Toggles.FireRateChanger.Value and (Toggles.FireRateApplyRage == nil or Toggles.FireRateApplyRage.Value) then
+    if Toggles.RageBotBrutal and Toggles.RageBotBrutal.Value and Toggles.RageBot and Toggles.RageBot.Value then
+        waitDelay = 0.001
+    elseif Toggles.FireRateChanger and Toggles.FireRateChanger.Value and (Toggles.FireRateApplyRage == nil or Toggles.FireRateApplyRage.Value) then
         waitDelay = calculateModifiedFireRate(tool.Name, cfg.fireRate)
     end
     -- instant = 暴力模式清场：这一发不占用帧时间，由外层循环统一控制节奏，
@@ -28246,6 +30459,122 @@ task.spawn(function()
 end)
 
 
+
+local function getAllInventoryGuns()
+    local guns = {}
+    local seen = {}
+    if LP.Character then
+        for _, item in LP.Character:GetChildren() do
+            if item:IsA('Tool') and (knownGunNames[item.Name] or item:GetAttribute('ToolType') == 'Gun') then
+                if not seen[item] then
+                    seen[item] = true
+                    table.insert(guns, { tool = item, equipped = true })
+                end
+            end
+        end
+    end
+    local bp = LP:FindFirstChildOfClass('Backpack') or LP:FindFirstChild('Backpack')
+    if bp then
+        for _, item in bp:GetChildren() do
+            if item:IsA('Tool') and (knownGunNames[item.Name] or item:GetAttribute('ToolType') == 'Gun') then
+                if not seen[item] then
+                    seen[item] = true
+                    table.insert(guns, { tool = item, equipped = false })
+                end
+            end
+        end
+    end
+    return guns
+end
+
+local function equipGun(tool)
+    if not tool or not tool.Parent then return false end
+    if tool.Parent == LP.Character then return true end
+    local hum = LP.Character and LP.Character:FindFirstChildOfClass('Humanoid')
+    if hum then
+        hum:EquipTool(tool)
+        return true
+    end
+    return false
+end
+
+local function unequipGuns()
+    local hum = LP.Character and LP.Character:FindFirstChildOfClass('Humanoid')
+    if hum then
+        hum:UnequipTools()
+    end
+end
+
+local function scoreLethalGun(tool, dist, isCurrentlyEquipped)
+    local cfg = getConfig(tool)
+    if not cfg then return -100 end
+    if tool.Name == 'Taser' then return -100 end
+    if dist > (cfg.range or 1100) then return -100 end
+
+    local curAmmo = tool:GetAttribute('Local_CurrentAmmo') or tool:GetAttribute('CurrentAmmo') or 0
+    local isReloading = ((tool:GetAttribute('Local_ReloadSession') or 0) > 0) and (curAmmo <= 0)
+
+    local score = 100
+
+    -- Heavy penalty if out of ammo or reloading
+    if curAmmo <= 0 or isReloading then
+        score = score - 70
+    end
+
+    -- Distance matching
+    if tool.Name == 'Remington 870' then
+        if dist <= 65 then
+            score = score + 90
+        elseif dist <= 120 then
+            score = score + 45
+        elseif dist <= 250 then
+            score = score + 10
+        else
+            score = score - 30
+        end
+    elseif tool.Name == 'AK-47' or tool.Name == 'M4A1' or tool.Name == 'FAL' or tool.Name == 'MP5' then
+        score = score + 65
+        if dist > 60 and dist <= 350 then
+            score = score + 30
+        end
+    elseif tool.Name == 'M700' then
+        if dist > 250 then
+            score = score + 70
+        else
+            score = score + 15
+        end
+    elseif tool.Name == 'Revolver' then
+        score = score + 35
+    elseif tool.Name == 'M9' then
+        score = score + 25
+    else
+        score = score + 20
+    end
+
+    if isCurrentlyEquipped and curAmmo > 0 then
+        score = score + 15
+    end
+
+    return score
+end
+
+local function selectBestLethalGun(dist, currentTool)
+    local allGuns = getAllInventoryGuns()
+    local bestGun = nil
+    local bestScore = -50
+
+    for _, entry in ipairs(allGuns) do
+        local tool = entry.tool
+        local isEquipped = (tool == currentTool or entry.equipped)
+        local score = scoreLethalGun(tool, dist, isEquipped)
+        if score > bestScore then
+            bestScore = score
+            bestGun = tool
+        end
+    end
+
+    return bestGun
+end
 
 local givePlayerWeapon = nil
 local grabSpecificGuns = nil
@@ -29040,2774 +31369,562 @@ do
     end)
 end
 
-
-
--- ====================== 面包监狱人生 RAGE 完整移植 ======================
--- 来源：面包监狱人生.txt —— RAGEBOT 总控 / 目标选择 / 部位选择 / 自动抓捕 / 枪械修改 / 死亡行为
--- 适配说明：
---   1) UI 全部挂到 Rage Tab（黑白名单之后），沿用宿主 Obsidian 组件与主题；
---   2) 面包目标循环已接入宿主黑白名单过滤 WXTargetFilterAllow（白名单永不打 / 黑名单限定打）；
---   3) 面包开火已接入宿主 lastShotInfo.recordAttack，击杀播报 / 命中数字 / 击杀音效照常生效；
---   4) 整段逻辑独立编译（独立 local 预算，不影响主 chunk），失败时仅 warn 不影响其余功能。
+-- ====================== 反自动躲避（Anti Auto Dodge） ======================
+-- 对手开「无敌帧 + 自动闪避」脚本时，原来的链路有两处会直接放弃目标：
+--   1) isAlive() 见到 ForceField 就返回 false，选目标阶段就把无敌玩家跳过去了；
+--   2) 真锁上了也是贴脸空枪，伤害全被无敌吃掉。
+-- 本引擎做三件事：
+--   1) 识别无敌来源：ForceField / 角色或玩家属性 / 挂在角色下的常见无敌值；
+--   2) 用「空枪 + 受击瞬间侧移 / 瞬移」识别自动躲避脚本，写进 detectedCheaters；
+--   3) 无敌期间保持锁定但不开火（可选后撤规避），无敌一消失立刻补枪。
 do
-	if type(_G.PLBreadRageTab) ~= 'table' then
-		warn('[RAGE] 未获取到 Rage')
-	else
-	_G.PLBreadRageCtx = {
-		Toggles = Toggles,
-		Options = Options,
-		Tab = _G.PLBreadRageTab,
-		MiscTab = _G.PLBreadMiscTab,
-		Tracer = _G.WXGunTracers,
-		ShotInfo = lastShotInfo,
-		Drop = WXDrop,
-		Filter = function(pl)
-			local ok, res = pcall(WXTargetFilterAllow, pl)
-			if not ok then return true end
-			return res ~= false
-		end,
-	}
-	if typeof(getgenv) == 'function' then pcall(function() getgenv().PLBreadRageCtx = _G.PLBreadRageCtx end) end
-	local PLBreadSource = [=====[
---// ============================================================
---// 面包监狱人生 RAGE —— 完整移植适配版（宿主：YZ HUB / Obsidian）
---// UI 挂载到宿主 Rage Tab（黑白名单之后）；
---// 目标过滤接入宿主黑白名单 WXTargetFilterAllow；
---// 开火记录接入宿主 lastShotInfo（击杀播报 / 命中数字 / 击杀音效照常生效）。
---// ============================================================
-local CTX = _G.PLBreadRageCtx or (typeof(getgenv) == 'function' and getgenv().PLBreadRageCtx) or {}
-local Toggles = CTX.Toggles
-local Options = CTX.Options
-local Tab = CTX.Tab
-local BreadShotInfo = CTX.ShotInfo
-local WXTargetFilterAllow = CTX.Filter
+    local AntiDodge = {
+        label = _G.WXAntiDodgeLabel,
+        data = setmetatable({}, { __mode = 'k' }),
+        evadeTarget = nil,
+        lastStatus = 0,
+        _lastText = nil,
+    }
+    _G.WXAntiDodge = AntiDodge
 
--- 下拉框统一走宿主 WXDrop 封装（Obsidian 下拉框不支持 Default 字段，由封装补默认值）
-local AddDrop = function(id, info)
-	if type(CTX.Drop) == 'function' then
-		return CTX.Drop(Tab, id, info)
-	end
-	return Tab:AddDropdown(id, info)
+    local INV_KEYS = { 'invinc', 'invulner', 'godmode', 'god_mode', 'immortal', 'nodamage', 'no_damage', 'damageimmun', 'iframe', 'i_frame', 'immun' }
+    local DODGE_KEYS = { 'dodge', 'evade', 'evasion', 'sidestep' }
+    local MAX_SCORE = 24
+
+    local function isOn()
+        local t = Toggles.AntiAutoDodge
+        return t ~= nil and t.Value == true
+    end
+
+    local function matchKey(name, keys)
+        local ln = string.lower(tostring(name))
+        for i = 1, #keys do
+            if string.find(ln, keys[i], 1, true) then return true end
+        end
+        return false
+    end
+
+    local function truthy(v)
+        if v == true then return true end
+        if type(v) == 'number' then return v > 0 end
+        return false
+    end
+
+    local function scanAttrs(obj, out)
+        local ok, attrs = pcall(function() return obj:GetAttributes() end)
+        if not ok or type(attrs) ~= 'table' then return end
+        for k, v in pairs(attrs) do
+            if matchKey(k, INV_KEYS) and truthy(v) then
+                out.inv, out.invName = true, k
+            elseif matchKey(k, DODGE_KEYS) and v == true then
+                -- 闪避标记只认布尔 true；数字型多半是冷却计时，常驻 >0 会误报
+                out.dodge = true
+            end
+        end
+    end
+
+    local function scanValues(container, out)
+        if not container then return end
+        local ok, kids = pcall(function() return container:GetChildren() end)
+        if not ok or type(kids) ~= 'table' then return end
+        for _, ch in ipairs(kids) do
+            if ch:IsA('BoolValue') or ch:IsA('NumberValue') or ch:IsA('IntValue') or ch:IsA('StringValue') then
+                if matchKey(ch.Name, INV_KEYS) and truthy(ch.Value) then
+                    out.inv, out.invName = true, ch.Name
+                elseif matchKey(ch.Name, DODGE_KEYS) and ch:IsA('BoolValue') and ch.Value then
+                    out.dodge = true
+                end
+            end
+        end
+    end
+
+    -- 返回 inv(boolean), invName(string), dodge(boolean)
+    local function readMarkers(p, char)
+        local out = { inv = false, invName = nil, dodge = false }
+        if char then
+            if char:FindFirstChildOfClass('ForceField') then
+                return true, 'ForceField', false
+            end
+            scanAttrs(char, out)
+            scanValues(char, out)
+            if not out.dodge then
+                local hum = char:FindFirstChildOfClass('Humanoid')
+                if hum then scanValues(hum, out) end
+            end
+            if out.inv then return true, out.invName, out.dodge end
+        end
+        if p then scanAttrs(p, out) end
+        return out.inv, out.invName, out.dodge
+    end
+
+    local function getState(p)
+        local s = AntiDodge.data[p]
+        if not s then
+            s = {
+                char = nil,
+                invSince = 0, invReason = nil, wasInv = false,
+                lastPos = nil, lastTick = 0, vel = nil,
+                dodgeScore = 0, dodgeFlag = false,
+                lastShotTick = 0, lastHitTick = 0,
+                pendingShotTick = 0,
+                justEndedInv = 0, penaltyShots = 0,
+                lastNotify = 0,
+            }
+            AntiDodge.data[p] = s
+        end
+        return s
+    end
+
+    local function maxHold()
+        return tonumber(Options.AntiDodgeMaxHold and Options.AntiDodgeMaxHold.Value) or 4.5
+    end
+
+    -- 无敌目标是否还值得继续锁着（超过最长等待就放掉，避免被无限无敌的挂机号拖住）
+    function AntiDodge.IsLockable(p)
+        if not isOn() or not p or p == LP then return false end
+        local char = p.Character
+        if not char then return false end
+        local hum = char:FindFirstChildOfClass('Humanoid')
+        if not hum or hum.Health <= 0 then return false end
+        local inv = readMarkers(p, char)
+        if not inv then return false end
+        local s = AntiDodge.data[p]
+        local since = (s and s.invSince and s.invSince > 0) and (tick() - s.invSince) or 0
+        return since <= maxHold()
+    end
+
+    -- 是否应该暂停开火；第二个返回值是无敌已持续秒数
+    function AntiDodge.ShouldHold(p)
+        if not isOn() or not p then return false end
+        local mode = (Options.AntiDodgeHoldMode and Options.AntiDodgeHoldMode.Value) or '停火等待（推荐）'
+        if mode == '持续尝试（不停火）' then return false end
+        local char = p.Character
+        if not char then return false end
+        local s = AntiDodge.data[p]
+        local hasFF = char:FindFirstChildOfClass('ForceField') ~= nil
+        -- 快速否定：既没力场、上一次采样也不是无敌，就不做完整扫描
+        if not hasFF and not (s and s.wasInv) then return false end
+        local hum = char:FindFirstChildOfClass('Humanoid')
+        if not hum or hum.Health <= 0 then return false end
+        local inv, name = readMarkers(p, char)
+        if not inv then return false end
+        local since = (s and s.invSince and s.invSince > 0) and (tick() - s.invSince) or 0
+        if since > maxHold() then return false end
+        if s then s.invReason = name or s.invReason end
+        return true, since
+    end
+
+    -- 无敌刚结束时的一次性补枪发数（读完即清零）
+    function AntiDodge.TakePenaltyShots(p)
+        if not p then return 0 end
+        local s = AntiDodge.data[p]
+        if not s or (s.penaltyShots or 0) <= 0 then return 0 end
+        if (tick() - (s.justEndedInv or 0)) > 0.8 then
+            s.penaltyShots = 0
+            return 0
+        end
+        local n = s.penaltyShots
+        s.penaltyShots = 0
+        return n
+    end
+
+    -- 被标记后的提前量：用实测速度外推一个 RTT + 少量提前，专治一直侧移躲枪
+    function AntiDodge.GetLeadOffset(p, ping)
+        if not isOn() or not p then return nil end
+        local leadToggle = Toggles.AntiDodgeLead
+        if leadToggle and leadToggle.Value == false then return nil end
+        local s = AntiDodge.data[p]
+        if not s or not s.dodgeFlag or not s.vel then return nil end
+        local flat = Vector3.new(s.vel.X, 0, s.vel.Z)
+        local speed = flat.Magnitude
+        if speed < 8 or speed > 120 then return nil end
+        local lead = math.clamp((ping or 0.06) + 0.05, 0.04, 0.15)
+        return flat.Unit * math.min(speed * lead, 9)
+    end
+
+    function AntiDodge.OnShot(p)
+        if not p or not isOn() then return end
+        local s = AntiDodge.data[p]
+        if not s then return end
+        local now = tick()
+        s.lastShotTick = now
+        s.pendingShotTick = now
+    end
+
+    function AntiDodge.OnHit(p)
+        local s = AntiDodge.data[p]
+        if not s then return end
+        s.lastHitTick = tick()
+        s.pendingShotTick = 0
+        s.dodgeScore = math.max(0, (s.dodgeScore or 0) - 3)
+        if s.dodgeScore < 3 then s.dodgeFlag = false end
+    end
+
+    function AntiDodge.SetStatus(text)
+        AntiDodge._lastText = text
+        local lbl = AntiDodge.label
+        if not lbl then return end
+        local now = tick()
+        if (now - (AntiDodge.lastStatus or 0)) < 0.15 then return end
+        AntiDodge.lastStatus = now
+        pcall(function() lbl:SetText(text) end)
+    end
+
+    -- 采样循环：无敌状态迁移 + 躲避特征打分
+    task.spawn(function()
+        while true do
+            task.wait(0.08)
+            if isOn() then
+                local now = tick()
+                for _, p in ipairs(Players:GetPlayers()) do
+                    if p ~= LP then
+                        local s = getState(p)
+                        local char = p.Character
+                        local hrp = char and char:FindFirstChild('HumanoidRootPart')
+                        local hum = char and char:FindFirstChildOfClass('Humanoid')
+
+                        if not char or not hrp or not hum or hum.Health <= 0 then
+                            s.wasInv, s.invSince, s.char, s.lastPos = false, 0, char, nil
+                            continue
+                        end
+
+                        if s.char ~= char then
+                            s.char = char
+                            s.lastPos = hrp.Position
+                            s.lastTick = now
+                            s.wasInv, s.invSince = false, 0
+                            s.dodgeScore, s.dodgeFlag = 0, false
+                            s.penaltyShots, s.justEndedInv = 0, 0
+                        end
+
+                        local inv, invName, dodgeMark = readMarkers(p, char)
+                        local pos = hrp.Position
+                        -- 车内目标本来就在高速移动，不能算闪避特征
+                        local inVeh = false
+                        pcall(function() inVeh = isInVehicle(p) == true end)
+
+                        if inv then
+                            if not s.wasInv then
+                                s.invSince = now
+                                s.invReason = invName
+                                s.penaltyShots = 0
+                                if Toggles.AntiDodgeNotify and Toggles.AntiDodgeNotify.Value and (now - (s.lastNotify or 0)) > 5 then
+                                    s.lastNotify = now
+                                    pcall(function()
+                                        Library:Notify(string.format('[反躲避] %s 进入无敌（%s）→ 停火等待', p.DisplayName or p.Name, tostring(invName)), 3)
+                                    end)
+                                end
+                            end
+                            s.wasInv = true
+                        elseif s.wasInv then
+                            s.justEndedInv = now
+                            s.penaltyShots = math.floor(tonumber(Options.AntiDodgeExtraFire and Options.AntiDodgeExtraFire.Value) or 3)
+                            s.invReason = nil
+                            if Toggles.AntiDodgeNotify and Toggles.AntiDodgeNotify.Value and (now - (s.lastNotify or 0)) > 3 then
+                                s.lastNotify = now
+                                pcall(function()
+                                    Library:Notify(string.format('[反躲避] %s 无敌结束 → 立即补枪', p.DisplayName or p.Name), 2.5)
+                                end)
+                            end
+                            s.wasInv = false
+                        end
+
+                        -- 空枪判定：出包后 0.45s 仍未掉血
+                        if s.pendingShotTick > 0 and (now - s.pendingShotTick) > 0.45 then
+                            s.pendingShotTick = 0
+                            if not s.wasInv and not inVeh then
+                                s.dodgeScore = math.min(MAX_SCORE, s.dodgeScore + 1)
+                            end
+                        end
+
+                        -- 受击瞬间的侧移 / 瞬移 = 自动躲避脚本的核心特征
+                        if s.lastPos then
+                            local dt = now - s.lastTick
+                            if dt > 0.02 then
+                                local delta = pos - s.lastPos
+                                local horiz = Vector2.new(delta.X, delta.Z).Magnitude
+                                local speed = horiz / dt
+                                local instVel = delta / dt
+                                s.vel = s.vel and s.vel:Lerp(instVel, 0.45) or instVel
+                                local sinceShot = now - (s.lastShotTick or 0)
+                                if not inVeh and sinceShot < 0.32 then
+                                    if horiz > 2.5 and speed > 55 then
+                                        s.dodgeScore = math.min(MAX_SCORE, s.dodgeScore + 3)
+                                    elseif horiz > 8 then
+                                        s.dodgeScore = math.min(MAX_SCORE, s.dodgeScore + 2)
+                                    end
+                                end
+                                s.lastPos, s.lastTick = pos, now
+                            end
+                        else
+                            s.lastPos, s.lastTick = pos, now
+                        end
+
+                        -- 只有已经出现空枪 / 位移特征时，闪避标记才作为加权确认，避免常驻属性误报
+                        if dodgeMark and s.dodgeScore >= 3 then
+                            s.dodgeScore = math.min(MAX_SCORE, s.dodgeScore + 1)
+                        end
+
+                        if Toggles.AntiDodgeDetect == nil or Toggles.AntiDodgeDetect.Value then
+                            if s.dodgeScore >= 6 and not s.dodgeFlag then
+                                s.dodgeFlag = true
+                                if detectedCheaters then
+                                    local isNew = detectedCheaters[p] == nil
+                                    detectedCheaters[p] = { reason = '自动躲避', time = now }
+                                    if isNew and Toggles.CheaterNotify and Toggles.CheaterNotify.Value then
+                                        pcall(function()
+                                            Library:Notify(string.format('[检测到脚本] %s：自动躲避', p.DisplayName or p.Name), 4)
+                                        end)
+                                    end
+                                end
+                            end
+                        else
+                            s.dodgeFlag = false
+                        end
+                    end
+                end
+            else
+                AntiDodge.evadeTarget = nil
+            end
+        end
+    end)
+
+    -- 「停火 + 后撤规避」：无敌期间往侧后方拉开，别站着挨打
+    RunService.Heartbeat:Connect(function()
+        if not isOn() then return end
+        local mode = (Options.AntiDodgeHoldMode and Options.AntiDodgeHoldMode.Value) or ''
+        if mode ~= '停火 + 后撤规避' then return end
+        local p = AntiDodge.evadeTarget
+        if not p then return end
+        local myChar = LP.Character
+        local myRoot = myChar and myChar:FindFirstChild('HumanoidRootPart')
+        local myHum = myChar and myChar:FindFirstChildOfClass('Humanoid')
+        local tChar = p.Character
+        local tRoot = tChar and tChar:FindFirstChild('HumanoidRootPart')
+        if not myRoot or not myHum or myHum.Health <= 0 or not tRoot then return end
+        local away = myRoot.Position - tRoot.Position
+        away = Vector3.new(away.X, 0, away.Z)
+        if away.Magnitude < 1 then return end
+        away = away.Unit
+        local right = Vector3.new(-away.Z, 0, away.X)
+        local dir = (away * 0.55 + right * 0.85)
+        if dir.Magnitude > 0.01 then
+            pcall(function() myHum:Move(dir.Unit, false) end)
+        end
+    end)
 end
 
-local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local lp = Players.LocalPlayer
+-- 目标扫描缓存：findAllRageBotTargets 会对每个玩家打 1~10 条 Raycast，
+-- 100Hz 的循环里跑全图扫描，帧时间全花在选目标上。
+-- fire() 里的 targetPos 是开火瞬间现取 targetPart.Position，所以缓存
+-- 「打哪个部位」不影响命中，只需限制在 40ms 内复用。
+local targetCache = { list = nil, at = 0, range = 0, brutal = false }
 
--- 指定容器挂下拉框（自动抓捕 UI 已迁移到 杂项 页的独立 Groupbox）
--- 注意：本块必须位于 local lp 声明之后，否则函数体内的 lp 会被解析为全局 nil
-local AddDropOn = function(container, id, info)
-	if type(CTX.Drop) == 'function' then
-		return CTX.Drop(container, id, info)
-	end
-	return container:AddDropdown(id, info)
+local function rageBotLoop()
+    while Toggles.RageBot.Value do
+        if not isAlive(LP) then
+            task.wait(0.2)
+            continue
+        end
+
+        local char = LP.Character
+        local hum = char and char:FindFirstChildOfClass('Humanoid')
+        if (Toggles.RageBotDisableInVehicle == nil or Toggles.RageBotDisableInVehicle.Value) and (isInVehicle(LP) or (hum and hum.SeatPart)) then
+            rageTargetPart = nil
+            task.wait(0.2)
+            continue
+        end
+
+        local curEquippedTool = LP.Character and LP.Character:FindFirstChildOfClass('Tool')
+        local isHoldingGun = curEquippedTool and (knownGunNames[curEquippedTool.Name] or curEquippedTool:GetAttribute('ToolType') == 'Gun')
+
+        local scanRange = 1500
+        if not Toggles.RageBotAutoEquip.Value then
+            if isHoldingGun then
+                local c = getConfig(curEquippedTool)
+                scanRange = (c and c.range) or 1100
+            else
+                scanRange = 0
+            end
+        end
+
+        local targets = {}
+        local brutalOn = Toggles.RageBotBrutal and Toggles.RageBotBrutal.Value
+        local nowScan = tick()
+        local cached = targetCache.list
+        local cacheValid = cached
+            and (nowScan - targetCache.at) < 0.04
+            and targetCache.range == scanRange
+            and targetCache.brutal == brutalOn
+            and cached[1] and (isAlive(cached[1].player) or (_G.WXAntiDodge and _G.WXAntiDodge.IsLockable and _G.WXAntiDodge.IsLockable(cached[1].player)))
+
+        if cacheValid then
+            targets = cached
+        else
+            if brutalOn then
+                targets = findAllRageBotTargets(scanRange)
+            else
+                local lethalTarget, lethalDist, lethalPart = findRageBotTargets(scanRange)
+                if lethalTarget then
+                    targets = { { player = lethalTarget, dist = lethalDist, part = lethalPart } }
+                end
+            end
+            targetCache.list, targetCache.at = targets, nowScan
+            targetCache.range, targetCache.brutal = scanRange, brutalOn
+        end
+
+        -- LETHAL THREAT (Criminal, Hostile Inmate, Enemy Guard)
+        if #targets > 0 then
+            local primary = targets[1]
+            local primaryOk = primary and primary.player and primary.part and primary.part.Parent
+                and (isAlive(primary.player) or (_G.WXAntiDodge and _G.WXAntiDodge.IsLockable and _G.WXAntiDodge.IsLockable(primary.player)))
+            if not primaryOk then
+                targetCache.at = 0
+                task.wait(0.01)
+                continue
+            end
+
+            -- 反自动躲避：目标在无敌帧里 → 保持锁定但一枪不打，无敌一消失立刻补枪
+            if _G.WXAntiDodge then
+                local hold, since = _G.WXAntiDodge.ShouldHold(primary.player)
+                if hold then
+                    _G.WXAntiDodge.evadeTarget = primary.player
+                    _G.WXAntiDodge.SetStatus(string.format('反躲避：%s 无敌中 %.1fs · 停火等待', primary.player.Name, since or 0))
+                    task.wait(0.02)
+                    continue
+                end
+
+                _G.WXAntiDodge.evadeTarget = nil
+
+                -- 无敌刚结束：按设置延迟一小段再出包，避免最后一帧同步没完被服务端吞掉
+                local st = _G.WXAntiDodge.data[primary.player]
+                if st and st.justEndedInv and st.justEndedInv > 0 then
+                    local delay = tonumber(Options.AntiDodgeAttackDelay and Options.AntiDodgeAttackDelay.Value) or 0
+                    if delay > 0 and (tick() - st.justEndedInv) < delay then
+                        _G.WXAntiDodge.SetStatus(string.format('反躲避：%s 无敌结束 · 准备补枪', primary.player.Name))
+                        task.wait(math.max(0.005, delay - (tick() - st.justEndedInv)))
+                    end
+                end
+            end
+
+            local activeGun = curEquippedTool
+            if Toggles.RageBotAutoEquip.Value then
+                local bestGun = selectBestLethalGun(primary.dist, curEquippedTool)
+                if bestGun then
+                    if curEquippedTool ~= bestGun then
+                        equipGun(bestGun)
+                        task.wait(0.04)
+                        activeGun = bestGun
+                    end
+                end
+            end
+
+            if not activeGun or not activeGun.Parent or (not knownGunNames[activeGun.Name] and activeGun:GetAttribute('ToolType') ~= 'Gun') or activeGun.Name == 'Taser' then
+                if Toggles.RageBotAutoWeapon.Value then
+                    local gun = findNearestGun()
+                    if gun then
+                        givePlayerWeapon(gun, false)
+                    end
+                end
+                task.wait(0.1)
+                continue
+            end
+
+            local cfg = getConfig(activeGun)
+            if not cfg then task.wait(0.05); continue end
+
+            if primary.dist > (cfg.range or 1100) then
+                task.wait(0.05)
+                continue
+            end
+
+            local curAmmo = activeGun:GetAttribute('Local_CurrentAmmo') or activeGun:GetAttribute('CurrentAmmo') or 0
+            if curAmmo > 0 and (activeGun:GetAttribute('Local_ReloadSession') or 0) > 0 then
+                activeGun:SetAttribute('Local_ReloadSession', 0)
+            end
+            local isReloading = ((activeGun:GetAttribute('Local_ReloadSession') or 0) > 0) and (curAmmo <= 0)
+
+            if isReloading then
+                task.wait(0.05)
+                continue
+            end
+
+            if curAmmo <= 0 then
+                if Toggles.RageBotAutoEquip.Value then
+                    local altGun = selectBestLethalGun(primary.dist, activeGun)
+                    local altAmmo = altGun and (altGun:GetAttribute('Local_CurrentAmmo') or altGun:GetAttribute('CurrentAmmo') or 0)
+                    if altGun and altGun ~= activeGun and altAmmo > 0 then
+                        equipGun(altGun)
+                        task.wait(0.04)
+                        continue
+                    end
+                end
+                task.spawn(doReload, activeGun, cfg)
+                task.wait(0.05)
+                continue
+            end
+
+            if cfg.chargeTime then
+                local ct = cfg.chargeTime
+                if Toggles.FireRateChanger and Toggles.FireRateChanger.Value and (Toggles.FireRateApplyRage == nil or Toggles.FireRateApplyRage.Value) then
+                    ct = calculateModifiedFireRate(activeGun.Name, ct)
+                end
+                task.wait(ct)
+            end
+
+            rageTargetPart = primary.part
+            local isBrutal = Toggles.RageBotBrutal and Toggles.RageBotBrutal.Value
+            if isBrutal then
+                -- 暴力清场：主目标 + 其余目标全部在同一帧内出包（fire 不再逐发等待），
+                -- 一个循环只睡一次，循环频率由「连射间隔」决定
+                fire(activeGun, primary.part, cfg, true)
+                if #targets > 1 then
+                    for i = 2, #targets do
+                        local tp = targets[i]
+                        if tp and tp.player and tp.part and tp.part.Parent and isAlive(tp.player) and tp.dist <= (cfg.range or 1100) then
+                            rageTargetPart = tp.part
+                            fire(activeGun, tp.part, cfg, true)
+                        end
+                    end
+                end
+                task.wait((Options.RageBrutalDelay and Options.RageBrutalDelay.Value) or 0.01)
+            else
+                fire(activeGun, primary.part, cfg)
+                task.wait(0.01)
+            end
+            continue
+
+        -- NO TARGETS FOUND
+        else
+            rageTargetPart = nil
+            if _G.WXAntiDodge then
+                _G.WXAntiDodge.evadeTarget = nil
+                _G.WXAntiDodge.SetStatus('反躲避：无目标')
+            end
+            if not isHoldingGun and Toggles.RageBotAutoWeapon.Value then
+                local gun = findNearestGun()
+                if gun then
+                    givePlayerWeapon(gun, false)
+                end
+            end
+            task.wait(0.05)
+            continue
+        end
+    end
+    rageTargetPart = nil
+    rageBotRunning = false
 end
 
-local MiscTab = CTX.MiscTab
-local BreadTracers = CTX.Tracer
-
--- 弹道视觉起点：优先当前装备枪的 Muzzle，没有则回退开火 origin
--- 内部自带 pcall：任何异常都返回 fallback，绝不在开火循环里抛错
-local function tracerOrigin(fallback)
-	local ok, pos = pcall(function()
-		local char = lp.Character
-		local tool = char and char:FindFirstChildOfClass("Tool")
-		local muzzle = tool and tool:FindFirstChild("Muzzle")
-		if muzzle and muzzle:IsA("BasePart") then
-			return muzzle.Position
-		end
-		return fallback
-	end)
-	if ok and pos then
-		return pos
-	end
-	return fallback
-end
-
--- RAGE 开火弹道：走宿主 GunTracers（子弹弹道 / 狙击弹道 / 电击枪弹道渲染，受 视觉>弹道 设置控制；
--- 未开启自定义弹道时回退游戏原生弹道）。内部 pcall 保护，不影响开火本身
-local function drawShotTracer(from, to, behavior)
-	if not (BreadTracers and from and to) then
-		return
-	end
-	pcall(function()
-		if behavior == "Taser" then
-			BreadTracers.createTaser(from, to)
-		elseif behavior == "Sniper" then
-			BreadTracers.createSniper(from, to)
-		else
-			BreadTracers.createBullet(from, to)
-		end
-	end)
-end
-
-local gunRemotes = ReplicatedStorage:WaitForChild("GunRemotes", 15)
-local shootEvent = gunRemotes and gunRemotes:WaitForChild("ShootEvent", 15)
-local funcReload = gunRemotes and gunRemotes:WaitForChild("FuncReload", 15)
-
-local RANGE = 250
-local HL_HOLD = 0.5
-
-local T_GUARD = "警卫"
-local T_INMATE = "普通囚犯"
-local T_HOSTILE = "危险囚犯"
-local T_TRESPASS = "越界囚犯"
-local T_CRIMINAL = "罪犯"
-local TYPE_VALUES = { T_GUARD, T_INMATE, T_HOSTILE, T_TRESPASS, T_CRIMINAL }
-
-local PART_VALUES = { "头", "胸", "左手", "右手", "左脚", "右脚" }
-local PART_MAP = {
-	["头"] = { "Head" },
-	["胸"] = { "Torso", "UpperTorso", "LowerTorso", "HumanoidRootPart" },
-	["左手"] = { "Left Arm", "LeftUpperArm", "LeftLowerArm", "LeftHand" },
-	["右手"] = { "Right Arm", "RightUpperArm", "RightLowerArm", "RightHand" },
-	["左脚"] = { "Left Leg", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot" },
-	["右脚"] = { "Right Leg", "RightUpperLeg", "RightLowerLeg", "RightFoot" },
-}
-
-local GUN_NAME_LIST = { "AK-47", "FAL", "M4A1", "M9", "MP5", "Remington 870", "M700", "Revolver" }
-
-local PART_RANK = { ["头"] = 6, ["胸"] = 5, ["左手"] = 4, ["右手"] = 4, ["左脚"] = 3, ["右脚"] = 3 }
-
-local PROBE_GRID = {}
-for dx = -1, 1 do
-	for dy = -1, 1 do
-		for dz = -1, 1 do
-			PROBE_GRID[#PROBE_GRID + 1] = { dx = dx, dy = dy, dz = dz, d2 = dx * dx + dy * dy + dz * dz }
-		end
-	end
-end
-table.sort(PROBE_GRID, function(a, b)
-	if a.d2 ~= b.d2 then
-		return a.d2 < b.d2
-	end
-	if a.dy ~= b.dy then
-		return a.dy < b.dy
-	end
-	if a.dx ~= b.dx then
-		return a.dx < b.dx
-	end
-	return a.dz < b.dz
+-- Ragebot Indicator
+Toggles.RageBot:OnChanged(function()
+    if Toggles.RageBot.Value and not rageBotRunning then
+        rageBotRunning = true
+        task.spawn(rageBotLoop)
+    elseif not Toggles.RageBot.Value then
+        targetCache.at = 0
+    end
+    rageIndicatorText.Visible = Toggles.RageBot.Value
 end)
-
-local rcParams = RaycastParams.new()
-pcall(function()
-	rcParams.CollisionGroup = "ClientBullet"
-end)
-	Tab:AddDivider()
-	Tab:AddLabel('ragebot')
-Tab:AddToggle("PL_Master", {
-	Text = "总开关",
-	Default = false,
-	Tooltip = "开启后自动向附近符合条件的目标发送完整伤害包并消耗子弹",
-})
-
-Tab:AddToggle("PL_AutoSwap", {
-	Text = "自动切枪",
-	Default = true,
-	Tooltip = "只在对人开火时生效：手上没枪但有目标立刻从背包装备；当前枪打空/弹药不够本轮立即切下一把有子弹的枪；所有枪都没子弹时停手不再切，交给自动换弹或手动换弹",
-})
-
-Tab:AddToggle("PL_AutoReload", {
-	Text = "自动换弹",
-	Default = false,
-	Tooltip = "总开关开着且连续空闲有设定秒数没有目标可打时，自动逐把给背包里的枪换弹，换完一把隔设定时间换下一把，直到全部换完",
-})
-
-Tab:AddSlider("PL_ReloadIdle", {
-	Text = "空闲触发换弹",
-	Default = 3,
-	Min = 0.5,
-	Max = 30,
-	Rounding = 2,
-	Suffix = " 秒",
-	AllowRightClickInput = true,
-	Tooltip = "多久没有目标攻击就自动开始换弹",
-})
-
-Tab:AddSlider("PL_ReloadGap", {
-	Text = "换下一把间隔",
-	Default = 0.5,
-	Min = 0,
-	Max = 5,
-	Rounding = 2,
-	Suffix = " 秒",
-	AllowRightClickInput = true,
-	Tooltip = "一把枪换完弹后等这么久再换下一把枪，直到全部换完",
-})
-
-Tab:AddToggle("PL_Visual", {
-	Text = "锁定可视化",
-	Default = false,
-	Tooltip = "真正向某个目标开火时把他高亮出来 停火后自动消失",
-})
-
-Tab:AddSlider("PL_Rate", {
-	Text = "发包间隔",
-	Default = 0.1,
-	Min = 0,
-	Max = 10,
-	Rounding = 3,
-	Suffix = " 秒",
-	AllowRightClickInput = true,
-	Tooltip = "每隔多少秒发一轮包 0 = 每帧都发 支持 0.001 秒精度",
-})
-
-Tab:AddSlider("PL_Burst", {
-	Text = "每轮包数",
-	Default = 1,
-	Min = 1,
-	Max = 20,
-	Rounding = 0,
-	Suffix = " 个",
-	Tooltip = "每轮同时发多少个相同的伤害包 叠加伤害 受当前弹药数限制",
-})
-	Tab:AddDivider()
-	Tab:AddLabel('目标')
-Tab:AddSlider("PL_Range", {
-	Text = "最远索敌距离",
-	Default = 2000,
-	Min = 1,
-	Max = 99999,
-	Rounding = 0,
-	Suffix = " 米",
-	AllowRightClickInput = true,
-	Tooltip = "只搜索这个距离内的目标（3D 直线距离，包含高度）默认 2000，最高 99999",
-})
-
-AddDrop("PL_TargetMode", {
-	Text = "目标选择模式",
-	Values = { "自行选择", "自适应" },
-	Default = "自适应",
-	Multi = false,
-	Tooltip = "自行选择=按\"自行选择目标\"勾选；自适应=自动识别自身阵营：警察用\"警察阵营目标选择\"，囚犯/罪犯固定打警卫",
-})
-
-AddDrop("PL_Types", {
-	Text = "自行选择目标",
-	Values = TYPE_VALUES,
-	Default = { T_HOSTILE, T_TRESPASS, T_CRIMINAL },
-	Multi = true,
-	Tooltip = "仅\"自行选择\"模式下生效 勾选哪种就打哪种：普通囚犯=无状态 危险囚犯=头顶Hostile 越界囚犯=头顶Trespassing",
-})
-
-AddDrop("PL_CopTargets", {
-	Text = "警察阵营目标选择",
-	Values = { T_HOSTILE, T_TRESPASS, T_INMATE, T_CRIMINAL },
-	Default = { T_HOSTILE, T_CRIMINAL },
-	Multi = true,
-	Tooltip = "仅\"自适应\"模式且自身是警察时生效 可多选；自身是囚犯/罪犯时固定打警卫 无需调整",
-})
-
-Tab:AddToggle("PL_WallCheck", {
-	Text = "隔墙检测",
-	Default = true,
-	Tooltip = "开启=有墙挡住就不打；关闭=无视墙体直接命中目标",
-})
-
-AddDrop("PL_Priority", {
-	Text = "优先目标",
-	Values = { "距离最近", "血量最少", "距离屏幕中心最近" },
-	Default = "距离最近",
-	Multi = false,
-	Tooltip = "多个目标同时可选时 先打哪一个",
-})
-	Tab:AddDivider()
-	Tab:AddLabel('部位选择')
-AddDrop("PL_Mode", {
-	Text = "锁定模式",
-	Values = { "直接锁定", "漏打锁定" },
-	Default = "直接锁定",
-	Multi = false,
-	Tooltip = "直接锁定=按\"直接锁定部位选择\"发；漏打锁定=按 hitbox 探测点找出暴露部位再打",
-})
-
-AddDrop("PL_Part", {
-	Text = "直接锁定部位选择",
-	Values = PART_VALUES,
-	Default = "头",
-	Multi = false,
-	Tooltip = "直接锁定模式下伤害包 hitInst 指向目标该部位 头=Head 胸=Torso 左右手脚同理",
-})
-
-Tab:AddSlider("PL_Prec", {
-	Text = "漏打精准度",
-	Default = 1,
-	Min = 1,
-	Max = 27,
-	Rounding = 0,
-	Suffix = " 点",
-	Tooltip = "每个部位的探测点数 3x3x3 网格 1=只测中心 27=测满全部点 拉高后能发现边缘露出的部位",
-})
-
-AddDrop("PL_PartSel", {
-	Text = "漏打部位选择",
-	Values = { "伤害最高", "伤害最低", "头", "胸", "左手", "右手", "左脚", "右脚" },
-	Default = "伤害最高",
-	Multi = false,
-	Tooltip = "漏打模式下每轮完整扫描后选哪个部位 伤害排序 头>胸>手>脚；指定肢体没暴露时回退伤害最高",
-})
-	Tab:AddDivider()
--- ===== 自动抓捕（已从 Rage 标签页迁移到 杂项 标签页）=====
-local CaptureGroup = nil
-if type(MiscTab) == 'table' and type(MiscTab.AddLeftGroupbox) == 'function' then
-	local okGroup, group = pcall(MiscTab.AddLeftGroupbox, MiscTab, '自动抓捕')
-	if okGroup and group then
-		CaptureGroup = group
-	end
-end
-if not CaptureGroup then
-	-- 兜底：杂项页不可用时挂回 Rage 页，保证功能不丢失
-	CaptureGroup = Tab
-end
-CaptureGroup:AddLabel('自动抓捕（杂项页）')
-CaptureGroup:AddToggle("PL_Capture", {
-	Text = "自动抓捕总开关",
-	Default = false,
-	Tooltip = "独立于暴力功能 目标进入抓捕距离后：自动切电击枪电倒 → 切手铐上铐 → 切回指定武器",
-})
-
-local function scanGunNames()
-	local seen, list = {}, {}
-	local function scan(container)
-		if not container then
-			return
-		end
-		for _, c in ipairs(container:GetChildren()) do
-			if c:IsA("Tool") and c:GetAttribute("ToolType") == "Gun" and c:GetAttribute("Behavior") ~= "Taser" then
-				if not seen[c.Name] then
-					seen[c.Name] = true
-					list[#list + 1] = c.Name
-				end
-			end
-		end
-	end
-	scan(lp.Character)
-	scan(lp:FindFirstChildOfClass("Backpack"))
-	table.sort(list)
-	if #list == 0 then
-		list[1] = "自动选择"
-	end
-	return list
-end
-
-local gunNamesInit = scanGunNames()
-local ReturnGunDropdown = AddDropOn(CaptureGroup, "PL_ReturnGun", {
-	Text = "切回武器",
-	Values = gunNamesInit,
-	Default = gunNamesInit[1],
-	Multi = false,
-	Tooltip = "铐上之后自动切回这把枪 列表取自当前背包里的全部枪 选中的枪找不到时回退第一把可用主武器",
-})
-
-AddDropOn(CaptureGroup, "PL_CaptureTargets", {
-	Text = "抓捕目标",
-	Values = { T_INMATE, T_HOSTILE, T_TRESPASS, T_CRIMINAL },
-	Default = { T_HOSTILE, T_TRESPASS, T_CRIMINAL },
-	Multi = true,
-	Tooltip = "仅用于自动抓捕 勾选哪种就抓捕哪种：普通囚犯 / 危险囚犯/ 越界囚犯 / 罪犯 与暴力功能的目标选择互不影响",
-})
-
-AddDropOn(CaptureGroup, "PL_TaserAct", {
-	Text = "电击枪行为",
-	Values = { "自动电击", "只切枪", "关闭" },
-	Default = "自动电击",
-	Multi = false,
-	Tooltip = "自动电击=切枪并直接发包电击；只切枪=只装备电击枪不发射；关闭=跳过电击阶段",
-})
-
-AddDropOn(CaptureGroup, "PL_CuffAct", {
-	Text = "手铐行为",
-	Values = { "自动上铐", "只切手铐", "关闭" },
-	Default = "自动上铐",
-	Multi = false,
-	Tooltip = "自动上铐=切手铐并远程 InvokeServer(目标,1) 尝试上铐；只切手铐=只装备不调用；关闭=跳过上铐",
-})
-
-CaptureGroup:AddSlider("PL_CaptureRange", {
-	Text = "抓捕距离",
-	Default = 52,
-	Min = 1,
-	Max = 57,
-	Rounding = 0,
-	Suffix = " 格",
-	AllowRightClickInput = true,
-	Tooltip = "目标进入多少格内开始自动抓捕 默认 52（电击枪 Range） 上限 57（Range+5 移动端门槛）",
-})
-	Tab:AddDivider()
-	Tab:AddLabel('枪械修改')
-Tab:AddToggle("PL_NoSpread", {
-	Text = "无散布",
-	Default = false,
-	Tooltip = "把枪的 SpreadRadius 归零 手动开枪子弹沿准心直线飞出",
-})
-
-Tab:AddToggle("PL_FireRateOn", {
-	Text = "射速修改",
-	Default = false,
-	Tooltip = "启用下面的射速滑块 改写枪的 FireRate",
-})
-
-Tab:AddSlider("PL_FireRate", {
-	Text = "射速",
-	Default = 0.05,
-	Min = 0.001,
-	Max = 2,
-	Rounding = 3,
-	Suffix = " 秒/发",
-	AllowRightClickInput = true,
-	Tooltip = "每发间隔 越小越快 0.001 = 最快 默认枪械 0.1~0.12",
-})
-	Tab:AddDivider()
-	Tab:AddLabel('死亡行为')
-Tab:AddToggle("PL_DeathMaster", {
-	Text = "总开关",
-	Default = false,
-	Tooltip = "开启后死亡并复活时按下面设置自动行动",
-})
-
-Tab:AddToggle("PL_DeathTeleport", {
-	Text = "死亡传送",
-	Default = true,
-	Tooltip = "复活后传送到死亡点或击杀者位置（在死亡拿枪之后执行）",
-})
-
-Tab:AddToggle("PL_DeathGrab", {
-	Text = "死亡拿枪",
-	Default = false,
-	Tooltip = "优先级最高：复活后先传送到可拿枪的 Giver 处拿一把选中的枪 再执行死亡传送",
-})
-
-AddDrop("PL_DeathDest", {
-	Text = "死亡传送目标",
-	Values = { "传送至死亡点", "传送至击杀者点" },
-	Default = "传送至死亡点",
-	Multi = false,
-	Tooltip = "传送至死亡点=回到死亡时的位置；传送至击杀者点=传送到击杀你的人身边（识别不到回退死亡点）",
-})
-
-local deathGunsDefault = { "AK-47" }
-
-AddDrop("PL_DeathGuns", {
-	Text = "死亡拿枪选择",
-	Values = GUN_NAME_LIST,
-	Default = deathGunsDefault,
-	Multi = true,
-	Tooltip = "多选：复活后从勾选的枪里找最近的可用 Giver 拿一把 再传送到目标点",
-})
-
-Tab:AddSlider("PL_DeathRespawnWait", {
-	Text = "复活后等待",
-	Default = 0.5,
-	Min = 0,
-	Max = 5,
-	Rounding = 2,
-	Suffix = " 秒",
-	AllowRightClickInput = true,
-	Tooltip = "复活后等这么久再开始传送（等出生摆位和网络所有权交接 太短会卡成空气/拿不到枪）想快可以往小调",
-})
-
-Tab:AddSlider("PL_DeathGrabSettle", {
-	Text = "传送到枪点后等待",
-	Default = 0.2,
-	Min = 0,
-	Max = 3,
-	Rounding = 2,
-	Suffix = " 秒",
-	AllowRightClickInput = true,
-	Tooltip = "传送到枪点后等这么久再触发 Giver（留给服务端同步位置）",
-})
-
-Tab:AddSlider("PL_DeathReturnWait", {
-	Text = "拿完枪等待",
-	Default = 0.3,
-	Min = 0,
-	Max = 5,
-	Rounding = 2,
-	Suffix = " 秒",
-	AllowRightClickInput = true,
-	Tooltip = "拿完所有选中的枪后等这么久再传送回死亡点/击杀者点",
-})
-local function classifyPlayer(player, char)
-	local teamName = player.Team and player.Team.Name
-	if teamName == "Guards" then
-		return T_GUARD
-	elseif teamName == "Criminals" then
-		return T_CRIMINAL
-	elseif teamName == "Inmates" then
-		if char:GetAttribute("Hostile") then
-			return T_HOSTILE
-		elseif char:GetAttribute("Trespassing") then
-			return T_TRESPASS
-		end
-		return T_INMATE
-	end
-	return nil
-end
-
-local function resolveTargetSel()
-	local mode = (Options.PL_TargetMode and Options.PL_TargetMode.Value) or "自适应"
-	if mode == "自适应" then
-		local teamName = lp.Team and lp.Team.Name
-		if teamName == "Guards" then
-			return (Options.PL_CopTargets and Options.PL_CopTargets.Value) or {}
-		elseif teamName == "Inmates" or teamName == "Criminals" then
-			return { [T_GUARD] = true }
-		end
-		return {}
-	end
-	return (Options.PL_Types and Options.PL_Types.Value) or {}
-end
-
-local function getBodyPart(char)
-	local p = char:FindFirstChild("HumanoidRootPart")
-	if p and p:IsA("BasePart") then
-		return p
-	end
-	p = char:FindFirstChild("Torso")
-	if p and p:IsA("BasePart") then
-		return p
-	end
-	p = char:FindFirstChild("Head")
-	if p and p:IsA("BasePart") then
-		return p
-	end
-	return nil
-end
-
-local function getAimPart(char, partKey)
-	local names = PART_MAP[partKey] or PART_MAP["胸"]
-	for _, n in ipairs(names) do
-		local p = char:FindFirstChild(n)
-		if p and p:IsA("BasePart") then
-			return p
-		end
-	end
-	return getBodyPart(char)
-end
-
-local function getOrigin()
-	local char = lp.Character
-	if not char then
-		return nil, nil
-	end
-	local hum = char:FindFirstChildOfClass("Humanoid")
-	if not hum or hum.Health <= 0 then
-		return nil, nil
-	end
-	local head = char:FindFirstChild("Head")
-	if head and head:IsA("BasePart") then
-		return head.Position, char
-	end
-	local root = char:FindFirstChild("HumanoidRootPart")
-	if root and root:IsA("BasePart") then
-		return root.Position, char
-	end
-	return nil, nil
-end
-
-local function isUsableGun(tool)
-	if not tool or not tool:IsA("Tool") then
-		return false
-	end
-	if tool:GetAttribute("ToolType") ~= "Gun" then
-		return false
-	end
-	if tool:GetAttribute("Behavior") == "Taser" then
-		return false
-	end
-	return type(tool:GetAttribute("Damage")) == "number"
-end
-
-local function getGunTool()
-	local char = lp.Character
-	if not char then
-		return nil
-	end
-	for _, c in ipairs(char:GetChildren()) do
-		if isUsableGun(c) then
-			return c
-		end
-	end
-	return nil
-end
-
-local function playerFromPart(inst)
-	local cur = inst
-	local depth = 0
-	while cur and cur ~= workspace and depth < 12 do
-		if cur:IsA("Model") then
-			local pl = Players:GetPlayerFromCharacter(cur)
-			if pl then
-				return pl, cur
-			end
-		end
-		cur = cur.Parent
-		depth += 1
-	end
-	return nil, nil
-end
-
-local function checkLOS(origin, ownChar, player, targetChar, part)
-	pcall(function()
-		rcParams.FilterDescendantsInstances = { ownChar }
-	end)
-	local d = part.Position - origin
-	local dist = d.Magnitude
-	if dist < 1e-3 then
-		return nil
-	end
-	local ok, res = pcall(function()
-		return workspace:Raycast(origin, d.Unit * (dist + 2), rcParams)
-	end)
-	if not ok or not res or not res.Instance then
-		return nil
-	end
-	local pl, m = playerFromPart(res.Instance)
-	if pl == player and m == targetChar then
-		return res
-	end
-	return nil
-end
-
-local function collectTargets(origin, ownChar, maxRange, sel, wallCheck, partKey)
-	local list = {}
-	if not sel then
-		return list
-	end
-	for _, pl in ipairs(Players:GetPlayers()) do
-		if pl ~= lp and pl.Team ~= lp.Team then
-			if type(WXTargetFilterAllow) == "function" and not WXTargetFilterAllow(pl) then
-				continue
-			end
-			local char = pl.Character
-			if char then
-				local hum = char:FindFirstChildOfClass("Humanoid")
-				if hum and hum.Health > 0 and not char:FindFirstChildOfClass("ForceField") then
-					local ttype = classifyPlayer(pl, char)
-					if ttype and sel[ttype] == true then
-						local part = getAimPart(char, partKey)
-						if part then
-							local dist = (part.Position - origin).Magnitude
-							if dist <= maxRange then
-								local pass = true
-								if wallCheck then
-									local res = checkLOS(origin, ownChar, pl, char, part)
-									if not res then
-										pass = false
-									end
-								end
-								if pass then
-									list[#list + 1] = {
-										player = pl,
-										char = char,
-										part = part,
-										humanoid = hum,
-										typeName = ttype,
-										dist = dist,
-										hp = hum.Health,
-										hitInst = part,
-										hitPos = part.Position,
-									}
-								end
-							end
-						end
-					end
-				end
-			end
-		end
-	end
-	return list
-end
-
-local function probeWorldPos(part, g)
-	local size = part.Size
-	local p = part.Position
-	if not size then
-		return p
-	end
-	local lx = g.dx * size.X * 0.4
-	local ly = g.dy * size.Y * 0.4
-	local lz = g.dz * size.Z * 0.4
-	local ok, worldPos = pcall(function()
-		return part.CFrame * Vector3.new(lx, ly, lz)
-	end)
-	if ok and worldPos then
-		return worldPos
-	end
-	return Vector3.new(p.X + lx, p.Y + ly, p.Z + lz)
-end
-
-local function scanPart(origin, ownChar, player, targetChar, part, precision)
-	pcall(function()
-		rcParams.FilterDescendantsInstances = { ownChar }
-	end)
-	local count = math.min(precision, #PROBE_GRID)
-	for i = 1, count do
-		local p = probeWorldPos(part, PROBE_GRID[i])
-		local d = p - origin
-		local dist = d.Magnitude
-		if dist > 1e-3 then
-			local ok, res = pcall(function()
-				return workspace:Raycast(origin, d.Unit * (dist + 0.25), rcParams)
-			end)
-			if ok and res and res.Instance then
-				local pl, m = playerFromPart(res.Instance)
-				if pl == player and m == targetChar then
-					return true, res.Position
-				end
-			end
-		end
-	end
-	return false, nil
-end
-
-local function pickLeakPart(parts, exposure, hitPosOf, partSel)
-	if PART_RANK[partSel] then
-		if exposure[partSel] then
-			return partSel, hitPosOf[partSel]
-		end
-		partSel = "伤害最高"
-	end
-	local bestKey = nil
-	for _, key in ipairs(PART_VALUES) do
-		if exposure[key] then
-			if not bestKey then
-				bestKey = key
-			else
-				local r = PART_RANK[key]
-				local rb = PART_RANK[bestKey]
-				if partSel == "伤害最低" then
-					if r < rb then
-						bestKey = key
-					end
-				else
-					if r > rb then
-						bestKey = key
-					end
-				end
-			end
-		end
-	end
-	if bestKey then
-		return bestKey, hitPosOf[bestKey]
-	end
-	return nil, nil
-end
-
-local function collectLeakTargets(origin, ownChar, maxRange, sel, wallCheck, partSel, precision)
-	local list = {}
-	if not sel then
-		return list
-	end
-	for _, pl in ipairs(Players:GetPlayers()) do
-		if pl ~= lp and pl.Team ~= lp.Team then
-			if type(WXTargetFilterAllow) == "function" and not WXTargetFilterAllow(pl) then
-				continue
-			end
-			local char = pl.Character
-			if char then
-				local hum = char:FindFirstChildOfClass("Humanoid")
-				if hum and hum.Health > 0 and not char:FindFirstChildOfClass("ForceField") then
-					local ttype = classifyPlayer(pl, char)
-					if ttype and sel[ttype] == true then
-						local body = getBodyPart(char)
-						if body then
-							local dist = (body.Position - origin).Magnitude
-							if dist <= maxRange then
-								local parts = {}
-								local exposure = {}
-								local hitPosOf = {}
-								for _, key in ipairs(PART_VALUES) do
-									local p = getAimPart(char, key)
-									if p then
-										parts[key] = p
-										if wallCheck then
-											local ex, hp = scanPart(origin, ownChar, pl, char, p, precision)
-											exposure[key] = ex
-											hitPosOf[key] = hp
-										else
-											exposure[key] = true
-											hitPosOf[key] = p.Position
-										end
-									end
-								end
-								local chosenKey, chosenPos = pickLeakPart(parts, exposure, hitPosOf, partSel)
-								if chosenKey and parts[chosenKey] then
-									list[#list + 1] = {
-										player = pl,
-										char = char,
-										part = parts[chosenKey],
-										humanoid = hum,
-										typeName = ttype,
-										dist = dist,
-										hp = hum.Health,
-										hitInst = parts[chosenKey],
-										hitPos = chosenPos or parts[chosenKey].Position,
-										partKey = chosenKey,
-									}
-								end
-							end
-						end
-					end
-				end
-			end
-		end
-	end
-	return list
-end
-
-local function screenScore(part)
-	local cam = workspace.CurrentCamera
-	if not cam then
-		return math.huge
-	end
-	local ok, sp = pcall(function()
-		return cam:WorldToScreenPoint(part.Position)
-	end)
-	if not ok or not sp then
-		return math.huge
-	end
-	local sx = sp.X or 0
-	local sy = sp.Y or 0
-	local sz = sp.Z or 0
-	if sz <= 0 then
-		return math.huge
-	end
-	local vs = cam.ViewportSize
-	local cx = (vs and vs.X or 1920) / 2
-	local cy = (vs and vs.Y or 1080) / 2
-	local dx = sx - cx
-	local dy = sy - cy
-	return dx * dx + dy * dy
-end
-
-local function pickTarget(list, mode)
-	if #list == 0 then
-		return nil
-	end
-	local function scoreOf(t)
-		if mode == "血量最少" then
-			return t.hp
-		elseif mode == "距离屏幕中心最近" then
-			return screenScore(t.part)
-		end
-		return t.dist
-	end
-	local best = list[1]
-	local bestScore = scoreOf(best)
-	for i = 2, #list do
-		local c = list[i]
-		local sc = scoreOf(c)
-		if sc < bestScore or (sc == bestScore and c.dist < best.dist) then
-			best = c
-			bestScore = sc
-		end
-	end
-	return best
-end
-
-local highlights = {}
-local hitAt = {}
-local hlMode = nil
-
-local function killDrawing(d)
-	if not d then
-		return
-	end
-	for _, obj in ipairs({ d.box, d.txt }) do
-		if obj then
-			if not pcall(function() obj.Visible = false end) then end
-			local ok = pcall(function() obj:Remove() end)
-			if not ok then
-				pcall(function() obj:Destroy() end)
-			end
-		end
-	end
-end
-
-local function destroyHighlight(pl)
-	local d = highlights[pl]
-	if not d then
-		return
-	end
-	if d.kind == "instance" and d.inst then
-		pcall(function() d.inst:Destroy() end)
-	elseif d.kind == "drawing" then
-		killDrawing(d)
-	end
-	highlights[pl] = nil
-end
-
-local function clearHighlights()
-	for pl in pairs(highlights) do
-		destroyHighlight(pl)
-	end
-end
-
-local function clearHitTimes()
-	for pl in pairs(hitAt) do
-		hitAt[pl] = nil
-	end
-end
-
-local function createHighlightInstance(char)
-	local ok, hl = pcall(function()
-		local h = Instance.new("Highlight")
-		h.Name = "PL_LockHL"
-		h.Adornee = char
-		h.FillColor = Color3.fromRGB(255, 60, 60)
-		h.OutlineColor = Color3.fromRGB(255, 130, 130)
-		h.FillTransparency = 0.55
-		h.OutlineTransparency = 0
-		pcall(function()
-			h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-		end)
-		h.Parent = char
-		return h
-	end)
-	if ok and hl then
-		return hl
-	end
-	return nil
-end
-
-local function createDrawingHighlight()
-	if not (Drawing and Drawing.new) then
-		return nil
-	end
-	local ok, res = pcall(function()
-		local box = Drawing.new("Square")
-		box.Filled = false
-		box.Thickness = 2
-		box.Color = Color3.fromRGB(255, 60, 60)
-		box.Transparency = 1
-		box.Visible = false
-
-		local txt = Drawing.new("Text")
-		txt.Size = 13
-		txt.Centered = true
-		txt.Outline = true
-		txt.OutlineColor = Color3.fromRGB(0, 0, 0)
-		txt.Color = Color3.fromRGB(255, 255, 255)
-		txt.Visible = false
-		return { box = box, txt = txt }
-	end)
-	if ok and res then
-		return res
-	end
-	return nil
-end
-
-local function ensureHighlight(t)
-	if not Toggles.PL_Visual or not Toggles.PL_Visual.Value then
-		return
-	end
-	local pl = t.player
-	local cur = highlights[pl]
-	if cur and cur.char == t.char then
-		return
-	end
-	if cur then
-		destroyHighlight(pl)
-	end
-
-	if hlMode == nil or hlMode == "instance" then
-		local hl = createHighlightInstance(t.char)
-		if hl then
-			hlMode = "instance"
-			highlights[pl] = { kind = "instance", inst = hl, char = t.char }
-			return
-		end
-		hlMode = "drawing"
-	end
-
-	if hlMode == "drawing" then
-		local pair = createDrawingHighlight()
-		if pair then
-			highlights[pl] = {
-				kind = "drawing",
-				box = pair.box,
-				txt = pair.txt,
-				char = t.char,
-			}
-			return
-		end
-		hlMode = "none"
-	end
-end
-
-local function pruneHighlights(now)
-	for pl in pairs(highlights) do
-		local last = hitAt[pl]
-		if not last or (now - last) > HL_HOLD then
-			destroyHighlight(pl)
-		end
-	end
-end
-
-local function updateDrawingVisuals()
-	local hasDrawing = false
-	for _, d in pairs(highlights) do
-		if d.kind == "drawing" then
-			hasDrawing = true
-			break
-		end
-	end
-	if not hasDrawing then
-		return
-	end
-	local cam = workspace.CurrentCamera
-	for pl, d in pairs(highlights) do
-		if d.kind == "drawing" then
-			local ok = pcall(function()
-				local char = pl.Character
-				local part = char and getBodyPart(char)
-				if not cam or not part then
-					d.box.Visible = false
-					d.txt.Visible = false
-					return
-				end
-				local sp = cam:WorldToScreenPoint(part.Position)
-				if not sp or sp.Z <= 0 then
-					d.box.Visible = false
-					d.txt.Visible = false
-					return
-				end
-				local half = 90
-				local w = 70
-				pcall(function()
-					local up = cam:WorldToScreenPoint(part.Position + Vector3.new(0, 3.2, 0))
-					local dn = cam:WorldToScreenPoint(part.Position - Vector3.new(0, 3.2, 0))
-					if up and dn and up.Z > 0 and dn.Z > 0 then
-						local h = math.abs(dn.Y - up.Y)
-						if h > 30 then
-							half = h / 2
-							w = h * 0.55
-						end
-					end
-				end)
-				local cx = sp.X
-				local cy = sp.Y
-				d.box.Position = Vector2.new(cx - w / 2, cy - half)
-				d.box.Size = Vector2.new(w, half * 2)
-				d.box.Visible = true
-				d.txt.Position = Vector2.new(cx, cy - half - 14)
-				local hum = char:FindFirstChildOfClass("Humanoid")
-				local hp = hum and math.floor(hum.Health + 0.5) or 0
-				d.txt.Text = string.format("%s  %d", pl.Name, hp)
-				d.txt.Visible = true
-			end)
-			if not ok then
-				pcall(function()
-					d.box.Visible = false
-					d.txt.Visible = false
-				end)
-			end
-		end
-	end
-end
-
-local reloading = false
-
-local function infAmmoOn()
-	return false
-end
-
-local function autoSwapOn()
-	return Toggles.PL_AutoSwap ~= nil and Toggles.PL_AutoSwap.Value == true
-end
-
-local captureBusy = false
-local autoReloadBusy = false
-local autoReloadCancel = false
-
-local function ammoOf(tool)
-	if not tool then
-		return 0
-	end
-	local ca = tonumber(tool:GetAttribute("CurrentAmmo"))
-	if ca ~= nil then
-		return math.max(ca, 0)
-	end
-	local la = tonumber(tool:GetAttribute("Local_CurrentAmmo"))
-	if la ~= nil then
-		return math.max(la, 0)
-	end
-	local mx = tonumber(tool:GetAttribute("MaxAmmo"))
-	if mx ~= nil then
-		return math.max(mx, 0)
-	end
-	return 1
-end
-
-local function isGunEmpty(tool)
-	if not tool then
-		return false
-	end
-	local ca = tonumber(tool:GetAttribute("CurrentAmmo"))
-	if ca ~= nil then
-		return ca <= 0
-	end
-	local la = tonumber(tool:GetAttribute("Local_CurrentAmmo"))
-	if la ~= nil then
-		return la <= 0
-	end
-	return false
-end
-
-local function swapAmmoOf(tool)
-	return ammoOf(tool)
-end
-
-local function listSwapGuns()
-	local out = {}
-	local function scan(container)
-		if not container then
-			return
-		end
-		for _, t in ipairs(container:GetChildren()) do
-			if isUsableGun(t) then
-				out[#out + 1] = t
-			end
-		end
-	end
-	scan(lp.Character)
-	scan(lp:FindFirstChildOfClass("Backpack"))
-	return out
-end
-
-local function equipGunTool(tool)
-	local char = lp.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not (char and hum and tool) then
-		return false
-	end
-	local equipped = {}
-	for _, c in ipairs(char:GetChildren()) do
-		if c:IsA("Tool") then
-			equipped[#equipped + 1] = c
-		end
-	end
-	if #equipped == 1 and equipped[1] == tool then
-		return true
-	end
-	pcall(function()
-		hum:UnequipTools()
-	end)
-	local t0 = os.clock()
-	while os.clock() - t0 < 0.4 do
-		local any = false
-		for _, c in ipairs(char:GetChildren()) do
-			if c:IsA("Tool") then
-				any = true
-				break
-			end
-		end
-		if not any then
-			break
-		end
-		task.wait(0.01)
-	end
-	local bp = lp:FindFirstChildOfClass("Backpack")
-	if bp then
-		for _, c in ipairs(char:GetChildren()) do
-			if c:IsA("Tool") and c ~= tool then
-				pcall(function()
-					c.Parent = bp
-				end)
-			end
-		end
-	end
-	local ok = pcall(function()
-		hum:EquipTool(tool)
-	end)
-	if not ok or tool.Parent ~= char then
-		pcall(function()
-			tool.Parent = char
-		end)
-	end
-	t0 = os.clock()
-	while os.clock() - t0 < 1.0 do
-		if tool.Parent == char then
-			task.wait(0.01)
-			return true
-		end
-		task.wait(0.01)
-	end
-	return tool.Parent == char
-end
-
-local lastSwapAt = -1e9
-
-local knownEmptyGuns = setmetatable({}, { __mode = "k" })
-local function clearEmptyMarkIfRefilled(t)
-	if knownEmptyGuns[t] then
-		if ammoOf(t) > 0 then
-			knownEmptyGuns[t] = nil
-		end
-	end
-end
-
-local function swapToNextGun(currentTool, curAmmo, neededShots)
-	if captureBusy or reloading or autoReloadBusy then
-		return nil
-	end
-	if not autoSwapOn() then
-		return nil
-	end
-	local now = os.clock()
-	if now - lastSwapAt < 0.05 then
-		return nil
-	end
-	lastSwapAt = now
-	local guns = listSwapGuns()
-	if #guns == 0 then
-		return nil
-	end
-	for _, t in ipairs(guns) do
-		clearEmptyMarkIfRefilled(t)
-	end
-	local curIdx = 0
-	for i, t in ipairs(guns) do
-		if t == currentTool then
-			curIdx = i
-			break
-		end
-	end
-	neededShots = math.max(tonumber(neededShots) or 1, 1)
-	local tried = {}
-	if currentTool then
-		tried[currentTool] = true
-	end
-	for _ = 1, #guns do
-		local pick, pickAmmo = nil, 0
-		for pass = 1, 2 do
-			for step = 1, #guns do
-				local idx = ((curIdx + step - 1) % #guns) + 1
-				local t = guns[idx]
-				if t ~= currentTool and not tried[t] and not knownEmptyGuns[t] then
-					local a = swapAmmoOf(t)
-					if a > 0 and (pass == 2 or a >= neededShots) then
-						pick = t
-						pickAmmo = a
-						break
-					end
-				end
-			end
-			if pick then
-				break
-			end
-		end
-		if not pick then
-			return nil
-		end
-		tried[pick] = true
-		if equipGunTool(pick) then
-			for _ = 1, 4 do
-				task.wait(0.03)
-				if ammoOf(pick) > 0 then
-					break
-				end
-			end
-			if ammoOf(pick) > 0 then
-				return pick
-			end
-			knownEmptyGuns[pick] = true
-		end
-	end
-	return nil
-end
-
-local function refreshAmmoLabel(tool, ammo)
-	pcall(function()
-		local pg = lp:FindFirstChild("PlayerGui")
-		local home = pg and pg:FindFirstChild("Home")
-		local hud = home and home:FindFirstChild("hud")
-		local brf = hud and hud:FindFirstChild("BottomRightFrame")
-		local gf = brf and brf:FindFirstChild("GunFrame")
-		local lbl = gf and gf:FindFirstChild("BulletsLabel")
-		if not lbl then
-			return
-		end
-		if tool:GetAttribute("Behavior") == "Sniper" then
-			lbl.Text = tostring(ammo) .. " | " .. tostring(tool:GetAttribute("StoredAmmo") or 0)
-		else
-			lbl.Text = tostring(ammo) .. "/" .. tostring(tool:GetAttribute("MaxAmmo") or 0)
-		end
-	end)
-end
-
-local function startReload(tool)
-	if reloading then
-		return
-	end
-	local rt = tonumber(tool:GetAttribute("ReloadTime")) or 2
-	if rt <= 0 then
-		rt = 2
-	end
-	local mx = tonumber(tool:GetAttribute("MaxAmmo")) or 1
-	local session = tick()
-	reloading = true
-	pcall(function()
-		tool:SetAttribute("Local_ReloadSession", session)
-	end)
-	pcall(function()
-		local pg = lp:FindFirstChild("PlayerGui")
-		local home = pg and pg:FindFirstChild("Home")
-		local hud = home and home:FindFirstChild("hud")
-		local brf = hud and hud:FindFirstChild("BottomRightFrame")
-		local gf = brf and brf:FindFirstChild("GunFrame")
-		local lbl = gf and gf:FindFirstChild("BulletsLabel")
-		if lbl then
-			lbl.Text = "..."
-		end
-	end)
-	if funcReload then
-		task.spawn(function()
-			pcall(function()
-				funcReload:InvokeServer()
-			end)
-		end)
-	end
-	task.delay(rt, function()
-		if tool and tool.Parent then
-			local ok = pcall(function()
-				return tool:GetAttribute("Local_ReloadSession") == session
-			end)
-			if ok then
-				pcall(function()
-					tool:SetAttribute("Local_CurrentAmmo", mx)
-					tool:SetAttribute("Local_ReloadSession", 0)
-				end)
-				refreshAmmoLabel(tool, mx)
-			end
-		end
-		reloading = false
-	end)
-end
-
-local loopGen = 0
-local lastCombatAt = os.clock()
-local shotHoldTool = nil
-local shotHoldSince = 0
-
-local function startLoop()
-	loopGen += 1
-	local myGen = loopGen
-	task.spawn(function()
-		while loopGen == myGen and Toggles.PL_Master and Toggles.PL_Master.Value do
-			if captureBusy then
-				task.wait(0.05)
-				continue
-			end
-			local origin, ownChar = getOrigin()
-			if not origin then
-				task.wait(0.1)
-				continue
-			end
-
-			if reloading then
-				task.wait(0.05)
-				continue
-			end
-
-			local tool = getGunTool()
-			if tool and tool:GetAttribute("Local_IsShooting") == true then
-				local nowS = os.clock()
-				if shotHoldTool ~= tool then
-					shotHoldTool = tool
-					shotHoldSince = nowS
-				end
-				if nowS - shotHoldSince < 2.5 then
-					task.wait(0.03)
-					continue
-				end
-				pcall(function()
-					tool:SetAttribute("Local_IsShooting", false)
-				end)
-				shotHoldTool = nil
-			end
-
-			local inf = infAmmoOn()
-
-			local maxRange = tonumber(Options.PL_Range and Options.PL_Range.Value) or RANGE
-			if maxRange < 1 then
-				maxRange = 1
-			elseif maxRange > 99999 then
-				maxRange = 99999
-			end
-
-			local sel = resolveTargetSel()
-			local wallCheck = true
-			if Toggles.PL_WallCheck and Toggles.PL_WallCheck.Value == false then
-				wallCheck = false
-			end
-			local partKey = (Options.PL_Part and Options.PL_Part.Value) or "胸"
-			local mode = (Options.PL_Mode and Options.PL_Mode.Value) or "直接锁定"
-
-			local list
-			if mode == "漏打锁定" then
-				local partSel = (Options.PL_PartSel and Options.PL_PartSel.Value) or "伤害最高"
-				local precision = math.floor(tonumber(Options.PL_Prec and Options.PL_Prec.Value) or 1)
-				if precision < 1 then
-					precision = 1
-				elseif precision > 27 then
-					precision = 27
-				end
-				list = collectLeakTargets(origin, ownChar, maxRange, sel, wallCheck, partSel, precision)
-			else
-				list = collectTargets(origin, ownChar, maxRange, sel, wallCheck, partKey)
-			end
-
-			if #list == 0 then
-				task.wait(0.08)
-				continue
-			end
-
-			local prio = (Options.PL_Priority and Options.PL_Priority.Value) or "距离最近"
-			local t = pickTarget(list, prio)
-			if not t then
-				task.wait(0.08)
-				continue
-			end
-
-			if autoReloadBusy then
-				autoReloadCancel = true
-				local tw = os.clock()
-				while autoReloadBusy and (os.clock() - tw) < 0.8 do
-					task.wait(0.02)
-				end
-				task.wait(0.02)
-				continue
-			end
-
-			local burst = math.floor(tonumber(Options.PL_Burst and Options.PL_Burst.Value) or 1)
-			if burst < 1 then
-				burst = 1
-			end
-
-			if not tool then
-				if autoSwapOn() then
-					tool = swapToNextGun(nil, 0, burst)
-				end
-				if not tool then
-					task.wait(0.1)
-					continue
-				end
-			elseif getGunTool() ~= tool then
-				task.wait(0.02)
-				continue
-			end
-
-			local interval = tonumber(Options.PL_Rate and Options.PL_Rate.Value) or 0.1
-			if interval < 0 then
-				interval = 0
-			elseif interval > 10 then
-				interval = 10
-			end
-
-			local srvAmmo = tonumber(tool:GetAttribute("CurrentAmmo"))
-			clearEmptyMarkIfRefilled(tool)
-			local curAmmo = ammoOf(tool)
-			if curAmmo > 0 then
-				knownEmptyGuns[tool] = nil
-			end
-			if autoSwapOn() and curAmmo < burst then
-				local nextTool = swapToNextGun(tool, curAmmo, burst)
-				if nextTool then
-					tool = nextTool
-					srvAmmo = tonumber(tool:GetAttribute("CurrentAmmo"))
-					curAmmo = ammoOf(tool)
-					if curAmmo > 0 then
-						knownEmptyGuns[tool] = nil
-					end
-				end
-			end
-			if curAmmo <= 0 then
-				knownEmptyGuns[tool] = true
-				task.wait(0.1)
-				continue
-			end
-
-			local fireStart = os.clock()
-			local beforeRaw = tonumber(tool:GetAttribute("Local_CurrentAmmo"))
-			local before = math.max(beforeRaw or (srvAmmo or curAmmo), 0)
-			local shots = math.min(burst, curAmmo)
-			if shots <= 0 then
-				task.wait(0.05)
-				continue
-			end
-
-			pcall(function()
-				tool:SetAttribute("Local_IsShooting", true)
-			end)
-
-			local sent = 0
-			for _ = 1, shots do
-				local ok = pcall(function()
-					shootEvent:FireServer({ { origin, t.hitPos, t.hitInst } })
-				end)
-				if ok then
-					-- 弹道绘制整段 pcall：任何视觉异常都不允许打断开火循环（弹道只是视觉效果）
-					pcall(drawShotTracer, tracerOrigin(origin), t.hitPos)
-				end
-				if ok and type(BreadShotInfo) == "table" and type(BreadShotInfo.recordAttack) == "function" then
-					pcall(BreadShotInfo.recordAttack, t.player, t.hitInst, t.hitPos, tool.Name)
-				end
-				if not ok then
-					break
-				end
-				sent += 1
-				if not inf then
-					pcall(function()
-						tool:SetAttribute("Local_CurrentAmmo", math.max(before - sent, 0))
-					end)
-				end
-			end
-
-			pcall(function()
-				tool:SetAttribute("Local_IsShooting", false)
-			end)
-
-			if sent > 0 then
-				lastCombatAt = os.clock()
-				local after = math.max(before - sent, 0)
-				if inf then
-					local mx = tonumber(tool:GetAttribute("MaxAmmo")) or before
-					pcall(function()
-						tool:SetAttribute("Local_CurrentAmmo", mx)
-					end)
-					refreshAmmoLabel(tool, mx)
-					after = before
-				else
-					refreshAmmoLabel(tool, after)
-				end
-
-				local now = os.clock()
-				hitAt[t.player] = now
-				ensureHighlight(t)
-
-				if not inf and autoSwapOn() and (after <= 0 or ammoOf(tool) <= 0) then
-					if ammoOf(tool) <= 0 then
-						knownEmptyGuns[tool] = true
-					end
-					swapToNextGun(tool, 0, burst)
-				end
-			end
-
-			if interval > 0 then
-				local rest = interval - (os.clock() - fireStart)
-				if rest > 0 then
-					task.wait(rest)
-				end
-			else
-				task.wait()
-			end
-		end
-	end)
-end
-
-local function reloadOneGun(tool, maxAmmo)
-	local rt = tonumber(tool:GetAttribute("ReloadTime")) or 2
-	if rt <= 0 then
-		rt = 2
-	end
-	local session = tick()
-	pcall(function()
-		tool:SetAttribute("Local_ReloadSession", session)
-	end)
-	if funcReload then
-		pcall(function()
-			funcReload:InvokeServer()
-		end)
-	end
-	local aborted = false
-	local t0 = os.clock()
-	while os.clock() - t0 < rt + 0.5 do
-		task.wait(0.05)
-		if autoReloadCancel then
-			aborted = true
-			break
-		end
-		if ammoOf(tool) >= maxAmmo then
-			break
-		end
-	end
-	pcall(function()
-		if tool.Parent and tool:GetAttribute("Local_ReloadSession") == session then
-			tool:SetAttribute("Local_ReloadSession", 0)
-		end
-	end)
-	if not aborted and tool.Parent then
-		pcall(function()
-			tool:SetAttribute("Local_CurrentAmmo", maxAmmo)
-		end)
-		refreshAmmoLabel(tool, maxAmmo)
-	end
-	if ammoOf(tool) >= maxAmmo then
-		knownEmptyGuns[tool] = nil
-	end
-end
-
-local function startAutoReloadAll()
-	if autoReloadBusy or reloading or captureBusy then
-		return
-	end
-	autoReloadBusy = true
-	autoReloadCancel = false
-	local gap = tonumber(Options.PL_ReloadGap and Options.PL_ReloadGap.Value) or 0.5
-	if gap < 0 then
-		gap = 0
-	end
-	pcall(function()
-		local guns = listSwapGuns()
-		for _, g in ipairs(guns) do
-			if autoReloadCancel then
-				break
-			end
-			if not (Toggles.PL_AutoReload and Toggles.PL_AutoReload.Value) then
-				break
-			end
-			if not (Toggles.PL_Master and Toggles.PL_Master.Value) then
-				break
-			end
-			local char = lp.Character
-			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			if not (char and hum and hum.Health > 0) then
-				break
-			end
-			if not g.Parent then
-				continue
-			end
-			clearEmptyMarkIfRefilled(g)
-			local mx = tonumber(g:GetAttribute("MaxAmmo")) or 0
-			if mx > 0 and (ammoOf(g) < mx or knownEmptyGuns[g] == true) then
-				if equipGunTool(g) then
-					task.wait(0.08)
-					if autoReloadCancel then
-						break
-					end
-					if ammoOf(g) < mx then
-						reloadOneGun(g, mx)
-					end
-				end
-			end
-			if gap > 0 then
-				local gw = os.clock()
-				while os.clock() - gw < gap and not autoReloadCancel do
-					task.wait(0.02)
-				end
-			end
-		end
-	end)
-	autoReloadBusy = false
-	autoReloadCancel = false
-	lastCombatAt = os.clock()
-end
-
-task.spawn(function()
-	while true do
-		task.wait(0.2)
-		if Toggles.PL_AutoReload and Toggles.PL_AutoReload.Value
-			and Toggles.PL_Master and Toggles.PL_Master.Value
-			and not autoReloadBusy and not captureBusy and not reloading then
-			local idle = tonumber(Options.PL_ReloadIdle and Options.PL_ReloadIdle.Value) or 3
-			if idle < 0 then
-				idle = 0
-			end
-			if os.clock() - lastCombatAt >= idle then
-				lastCombatAt = os.clock()
-				startAutoReloadAll()
-			end
-		end
-	end
-end)
-
-task.spawn(function()
-	while true do
-		task.wait(0.05)
-		local now = os.clock()
-		pruneHighlights(now)
-		updateDrawingVisuals()
-	end
-end)
-
-Toggles.PL_Master:OnChanged(function(Value)
-	if Value then
-		lastCombatAt = os.clock()
-		startLoop()
-	else
-		loopGen += 1
-		clearHighlights()
-		clearHitTimes()
-		pcall(function()
-			local tool = getGunTool()
-			if tool then
-				tool:SetAttribute("Local_IsShooting", false)
-			end
-		end)
-	end
-end)
-
-Toggles.PL_Visual:OnChanged(function(Value)
-	if not Value then
-		clearHighlights()
-	end
-end)
-
-local remotesFolder = ReplicatedStorage:WaitForChild("Remotes", 10)
-local arrestRemote = remotesFolder and remotesFolder:WaitForChild("ArrestPlayer", 10)
-
-local captureGen = 0
-local capSkip = {}
-
-local function findToolBy(pred)
-	local char = lp.Character
-	if char then
-		for _, c in ipairs(char:GetChildren()) do
-			if c:IsA("Tool") and pred(c) then
-				return c
-			end
-		end
-	end
-	local bp = lp:FindFirstChildOfClass("Backpack")
-	if bp then
-		for _, c in ipairs(bp:GetChildren()) do
-			if c:IsA("Tool") and pred(c) then
-				return c
-			end
-		end
-	end
-	return nil
-end
-
-local function isTaserTool(t)
-	if t:GetAttribute("Behavior") == "Taser" then
-		return true
-	end
-	return string.find(string.lower(t.Name), "taser", 1, true) ~= nil
-end
-
-local function isCuffTool(t)
-	return string.find(string.lower(t.Name), "cuff", 1, true) ~= nil
-end
-
-local function isDamageGun(t)
-	return t:GetAttribute("ToolType") == "Gun"
-		and t:GetAttribute("Behavior") ~= "Taser"
-		and type(t:GetAttribute("Damage")) == "number"
-end
-
-local function equipTool(tool, waitAttr)
-	local char = lp.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not (char and hum and tool) then
-		return false
-	end
-	if tool.Parent == char then
-		if not waitAttr or tool:GetAttribute(waitAttr) ~= nil then
-			return true
-		end
-	end
-	local ok = pcall(function()
-		hum:EquipTool(tool)
-	end)
-	if not ok then
-		pcall(function()
-			tool.Parent = char
-		end)
-	end
-	local t0 = os.clock()
-	while os.clock() - t0 < 1.5 do
-		if tool.Parent == char then
-			if not waitAttr or tool:GetAttribute(waitAttr) ~= nil then
-				task.wait(0.08)
-				return true
-			end
-		end
-		task.wait(0.03)
-	end
-	return tool.Parent == char
-end
-
-local function toolAmmo(tool)
-	local a = tonumber(tool:GetAttribute("Local_CurrentAmmo"))
-	if a == nil then
-		a = tonumber(tool:GetAttribute("CurrentAmmo")) or 0
-	end
-	return a
-end
-
-local function fireTaserShot(tool, target)
-	local origin = getOrigin()
-	if not origin then
-		return false
-	end
-	local part = target.hitInst or target.part or getAimPart(target.char, "胸")
-	if not (part and part.Position) then
-		return false
-	end
-	local inf = infAmmoOn()
-	local srvAmmo = tonumber(tool:GetAttribute("CurrentAmmo"))
-	if srvAmmo ~= nil and srvAmmo <= 0 then
-		if funcReload then
-			task.spawn(function()
-				pcall(function()
-					funcReload:InvokeServer()
-				end)
-			end)
-		end
-		return false
-	end
-	local before = toolAmmo(tool)
-	if before <= 0 and not inf then
-		startReload(tool)
-		return false
-	end
-	local after = before - 1
-	if inf then
-		after = tonumber(tool:GetAttribute("MaxAmmo")) or before
-	end
-	local okSend = pcall(function()
-		tool:SetAttribute("Local_IsShooting", true)
-		shootEvent:FireServer({ { origin, part.Position, part } })
-		-- 弹道绘制独立 pcall：即使出错也不中断弹药计数与状态复位
-		pcall(drawShotTracer, tracerOrigin(origin), part.Position, "Taser")
-		tool:SetAttribute("Local_CurrentAmmo", after)
-		tool:SetAttribute("Local_IsShooting", false)
-	end)
-	if okSend then
-		refreshAmmoLabel(tool, after)
-	end
-	return okSend
-end
-
-local CUFF_RANGE = 7.0
-
-local function rootPartOf(playerObj)
-	local char = playerObj and playerObj.Character
-	if not char then
-		return nil, nil
-	end
-	local hrp = char:FindFirstChild("HumanoidRootPart")
-	if hrp and hrp:IsA("BasePart") then
-		return hrp, char
-	end
-	local head = char:FindFirstChild("Head")
-	if head and head:IsA("BasePart") then
-		return head, char
-	end
-	return nil, char
-end
-
-local function gapToTarget(targetPlayer)
-	local myRoot = rootPartOf(lp)
-	local tRoot = rootPartOf(targetPlayer)
-	if myRoot and tRoot then
-		return (myRoot.Position - tRoot.Position).Magnitude
-	end
-	return math.huge
-end
-
-local function teleportBeside(targetPlayer)
-	local myRoot = rootPartOf(lp)
-	local tRoot = rootPartOf(targetPlayer)
-	if not (myRoot and tRoot) then
-		return false
-	end
-	local ok = pcall(function()
-		myRoot.CFrame = tRoot.CFrame * CFrame.new(0, 0, 2.2)
-	end)
-	if not ok then
-		pcall(function()
-			myRoot.Position = tRoot.Position + Vector3.new(2, 0, 0)
-		end)
-	end
-	return true
-end
-
-local function stopCapture()
-	captureGen += 1
-	captureBusy = false
-end
-
-local function startCaptureLoop()
-	captureGen += 1
-	local myGen = captureGen
-	task.spawn(function()
-		while captureGen == myGen and Toggles.PL_Capture and Toggles.PL_Capture.Value do
-			local origin, ownChar = getOrigin()
-			if not origin then
-				task.wait(0.1)
-				continue
-			end
-			if reloading or autoReloadBusy then
-				task.wait(0.05)
-				continue
-			end
-
-			local range = tonumber(Options.PL_CaptureRange and Options.PL_CaptureRange.Value) or 52
-			if range < 1 then
-				range = 1
-			elseif range > 57 then
-				range = 57
-			end
-			local wallCheck = true
-			if Toggles.PL_WallCheck and Toggles.PL_WallCheck.Value == false then
-				wallCheck = false
-			end
-
-			local sel = (Options.PL_CaptureTargets and Options.PL_CaptureTargets.Value) or {}
-			local list = collectTargets(origin, ownChar, range, sel, wallCheck, "胸")
-			local nowSkip = os.clock()
-			local filtered = {}
-			for _, item in ipairs(list) do
-				local rec = capSkip[item.player]
-				if not (rec and rec.char == item.char and nowSkip < rec.expire) then
-					filtered[#filtered + 1] = item
-				end
-			end
-			list = filtered
-			local t = pickTarget(list, "距离最近")
-			if not t then
-				task.wait(0.08)
-				continue
-			end
-
-			local targetPlayer = t.player
-			captureBusy = true
-
-			local taserAct = (Options.PL_TaserAct and Options.PL_TaserAct.Value) or "自动电击"
-			local tased = false
-			if taserAct ~= "关闭" then
-				local taser = findToolBy(isTaserTool)
-				if taser and equipTool(taser, "Behavior") then
-					if taserAct == "只切枪" then
-						local ch = targetPlayer.Character
-						local tw0 = os.clock()
-						while captureGen == myGen and (os.clock() - tw0) < 8 do
-							if not (ch and ch.Parent) or not targetPlayer.Character then
-								break
-							end
-							local h = ch:FindFirstChildOfClass("Humanoid")
-							if not h or h.Health <= 0 then
-								break
-							end
-							if ch:GetAttribute("Tased") == true then
-								tased = true
-								break
-							end
-							task.wait(0.05)
-						end
-					else
-						local chPre = targetPlayer.Character
-						if chPre and chPre:GetAttribute("Tased") == true then
-							tased = true
-						end
-						for attempt = 1, 2 do
-							if tased or captureGen ~= myGen then
-								break
-							end
-							local ch = targetPlayer.Character
-							local hum = ch and ch:FindFirstChildOfClass("Humanoid")
-							if not (ch and ch.Parent and hum and hum.Health > 0) then
-								break
-							end
-							if ch:GetAttribute("Tased") == true then
-								tased = true
-								break
-							end
-							local tw = os.clock()
-							while reloading and captureGen == myGen and (os.clock() - tw) < 4.2 do
-								if ch:GetAttribute("Tased") == true then
-									tased = true
-									break
-								end
-								task.wait(0.05)
-							end
-							if tased or captureGen ~= myGen then
-								break
-							end
-							local tSrv = tonumber(taser:GetAttribute("CurrentAmmo"))
-							local tEmpty = (tSrv ~= nil and tSrv <= 0) or (tSrv == nil and toolAmmo(taser) <= 0)
-							if tEmpty and not infAmmoOn() then
-								startReload(taser)
-							elseif tEmpty and infAmmoOn() then
-								if funcReload then
-									task.spawn(function()
-										pcall(function()
-											funcReload:InvokeServer()
-										end)
-									end)
-								end
-								task.wait(0.05)
-							else
-								fireTaserShot(taser, t)
-							end
-							tw = os.clock()
-							while captureGen == myGen and (os.clock() - tw) < 0.5 do
-								if ch:GetAttribute("Tased") == true then
-									tased = true
-									break
-								end
-								task.wait(0.04)
-							end
-							if tased then
-								break
-							end
-						end
-					end
-				end
-			end
-
-			if tased and captureGen == myGen then
-				for _ = 1, 2 do
-					if gapToTarget(targetPlayer) <= CUFF_RANGE then
-						break
-					end
-					if not teleportBeside(targetPlayer) then
-						break
-					end
-					task.wait(0.08)
-				end
-			end
-
-			local cuffAct = (Options.PL_CuffAct and Options.PL_CuffAct.Value) or "自动上铐"
-			local cuffed = false
-			if captureGen == myGen and cuffAct ~= "关闭" then
-				local cuff = findToolBy(isCuffTool)
-				if cuff then
-					if cuffAct == "只切手铐" then
-						equipTool(cuff, nil)
-						captureBusy = false
-						task.wait(0.6)
-						continue
-					else
-						local gapNow = gapToTarget(targetPlayer)
-						if gapNow > CUFF_RANGE then
-							task.wait(0.3)
-						elseif not equipTool(cuff, nil) then
-							task.wait(0.3)
-						elseif arrestRemote then
-							local okCall, res = pcall(function()
-								return arrestRemote:InvokeServer(targetPlayer, 1)
-							end)
-							if okCall and res then
-								cuffed = true
-							else
-								task.wait(0.5)
-							end
-						end
-					end
-				end
-			elseif captureGen == myGen then
-				task.wait(0.4)
-			end
-
-			if cuffed and captureGen == myGen then
-				capSkip[targetPlayer] = { char = targetPlayer.Character, expire = os.clock() + 30 }
-				local wantGun = (Options.PL_ReturnGun and Options.PL_ReturnGun.Value) or "自动选择"
-				local gun = nil
-				if wantGun ~= "自动选择" then
-					gun = findToolBy(function(c)
-						return c.Name == wantGun and isDamageGun(c)
-					end)
-				end
-				if not gun then
-					gun = findToolBy(isDamageGun)
-				end
-				if gun then
-					equipTool(gun, "Behavior")
-				end
-			end
-
-			captureBusy = false
-			task.wait(0.1)
-		end
-		captureBusy = false
-	end)
-end
-
-Toggles.PL_Capture:OnChanged(function(Value)
-	if Value then
-		local names = scanGunNames()
-		if #names > 0 and names[1] ~= "自动选择" then
-			local okUpd = pcall(function()
-				ReturnGunDropdown:SetValues(names)
-			end)
-			if not okUpd then
-				pcall(function()
-					ReturnGunDropdown:SetValues(names)
-				end)
-			end
-		end
-		capSkip = {}
-		startCaptureLoop()
-	else
-		stopCapture()
-	end
-end)
-
-local modTrack = {}
-
-local function collectGunTools()
-	local list = {}
-	local function scan(container)
-		if not container then
-			return
-		end
-		for _, c in ipairs(container:GetChildren()) do
-			if c:IsA("Tool") and c:GetAttribute("ToolType") == "Gun" then
-				list[#list + 1] = c
-			end
-		end
-	end
-	scan(lp.Character)
-	scan(lp:FindFirstChildOfClass("Backpack"))
-	return list
-end
-
-local lastModSig = nil
-
-local function applyGunMods()
-	local wantSpread = Toggles.PL_NoSpread and Toggles.PL_NoSpread.Value == true
-	local wantFire = Toggles.PL_FireRateOn and Toggles.PL_FireRateOn.Value == true
-	local fr = tonumber(Options.PL_FireRate and Options.PL_FireRate.Value) or 0.05
-	if fr < 0.001 then
-		fr = 0.001
-	elseif fr > 2 then
-		fr = 2
-	end
-	local sig = tostring(wantSpread) .. "|" .. tostring(wantFire) .. "|" .. string.format("%.4f", fr)
-	local sigChanged = lastModSig ~= nil and lastModSig ~= sig
-	lastModSig = sig
-
-	local char = lp.Character
-	local equipped = char and char:FindFirstChildOfClass("Tool")
-	local gunList = collectGunTools()
-	local equippedChanged = false
-
-	for _, t in ipairs(gunList) do
-		local rec = modTrack[t]
-		if not rec then
-			rec = {
-				ReloadTime = t:GetAttribute("ReloadTime"),
-				SpreadRadius = t:GetAttribute("SpreadRadius"),
-				FireRate = t:GetAttribute("FireRate"),
-			}
-			modTrack[t] = rec
-		end
-		local targetReload = rec.ReloadTime
-		local targetSpread = rec.SpreadRadius
-		local targetFire = rec.FireRate
-		if wantSpread then
-			targetSpread = 0
-		end
-		if wantFire then
-			targetFire = fr
-		end
-		local changed = false
-		if t:GetAttribute("ReloadTime") ~= targetReload then
-			pcall(function() t:SetAttribute("ReloadTime", targetReload) end)
-			changed = true
-		end
-		if t:GetAttribute("SpreadRadius") ~= targetSpread then
-			pcall(function() t:SetAttribute("SpreadRadius", targetSpread) end)
-			changed = true
-		end
-		if t:GetAttribute("FireRate") ~= targetFire then
-			pcall(function() t:SetAttribute("FireRate", targetFire) end)
-			changed = true
-		end
-		if changed and t == equipped then
-			equippedChanged = true
-		end
-	end
-
-	for t in pairs(modTrack) do
-		if t.Parent == nil then
-			modTrack[t] = nil
-		end
-	end
-
-	if (sigChanged or equippedChanged) and equipped and equipped:GetAttribute("ToolType") == "Gun" and not captureBusy then
-		local hum = char and char:FindFirstChildOfClass("Humanoid")
-		if hum then
-			pcall(function()
-				hum:UnequipTools()
-			end)
-			task.wait(0.05)
-			pcall(function()
-				hum:EquipTool(equipped)
-			end)
-			task.wait(0.05)
-		end
-	end
-end
-
-task.spawn(function()
-	while true do
-		task.wait(0.2)
-		pcall(applyGunMods)
-	end
-end)
-
-local CollectionService = game:GetService("CollectionService")
-local deathRemotes = ReplicatedStorage:WaitForChild("Remotes", 10)
-local giverPressedRemote = deathRemotes and deathRemotes:WaitForChild("GiverPressed", 10)
-
-local deathState = {
-	pos = nil,
-	at = 0,
-	killer = nil,
-}
-
-local tracerCache = {}
-
-do
-	local gr = ReplicatedStorage:WaitForChild("GunRemotes", 10)
-	local replicateEvent = gr and gr:WaitForChild("ReplicateEvent", 10)
-	if replicateEvent and replicateEvent.OnClientEvent then
-		replicateEvent.OnClientEvent:Connect(function(batch)
-			if type(batch) ~= "table" then
-				return
-			end
-			local now = os.clock()
-			for _, entry in ipairs(batch) do
-				if type(entry) == "table" then
-					local origin = entry[1]
-					local hitPos = entry[2]
-					if origin and hitPos and origin.X and hitPos.X then
-						tracerCache[#tracerCache + 1] = { t = now, origin = origin, hitPos = hitPos }
-						if #tracerCache > 40 then
-							table.remove(tracerCache, 1)
-						end
-					end
-				end
-			end
-		end)
-	end
-end
-
-local function charRootPos(char)
-	if not char then
-		return nil
-	end
-	local hrp = char:FindFirstChild("HumanoidRootPart")
-	if hrp and hrp.Position then
-		return hrp.Position
-	end
-	local torso = char:FindFirstChild("Torso")
-	if torso and torso.Position then
-		return torso.Position
-	end
-	return nil
-end
-
-local function charHeadPos(char)
-	if not char then
-		return nil
-	end
-	local head = char:FindFirstChild("Head")
-	if head and head.Position then
-		return head.Position
-	end
-	return charRootPos(char)
-end
-
-local function findKillerFromTracers(deathPos)
-	if not deathPos then
-		return nil
-	end
-	local now = os.clock()
-	for i = #tracerCache, 1, -1 do
-		local rec = tracerCache[i]
-		if (now - rec.t) <= 4 and (rec.hitPos - deathPos).Magnitude <= 10 then
-			for _, p in ipairs(Players:GetPlayers()) do
-				if p ~= lp then
-					local hp = charHeadPos(p.Character)
-					if hp and (rec.origin - hp).Magnitude <= 4 then
-						return p
-					end
-				end
-			end
-		end
-	end
-	local best, bestD = nil, 80
-	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= lp then
-			local char = p.Character
-			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			local pos = charRootPos(char)
-			if hum and hum.Health > 0 and pos then
-				local d = (pos - deathPos).Magnitude
-				if d < bestD then
-					best = p
-					bestD = d
-				end
-			end
-		end
-	end
-	return best
-end
-
-local function countMyTools()
-	local n = 0
-	local char = lp.Character
-	if char then
-		for _, c in ipairs(char:GetChildren()) do
-			if c:IsA("Tool") then
-				n += 1
-			end
-		end
-	end
-	local bp = lp:FindFirstChildOfClass("Backpack")
-	if bp then
-		for _, c in ipairs(bp:GetChildren()) do
-			if c:IsA("Tool") then
-				n += 1
-			end
-		end
-	end
-	return n
-end
-
-local function findGunGivers(selected)
-	local list = {}
-	local seen = {}
-	local teamName = (lp.Team and lp.Team.Name) or ""
-	local function addGiver(g)
-		if not g or seen[g] then
-			return
-		end
-		seen[g] = true
-		local toolName = g:GetAttribute("ToolName")
-		if not (toolName and selected[toolName]) then
-			return
-		end
-		local okTags, tags = pcall(function()
-			return CollectionService:GetTags(g)
-		end)
-		if okTags and type(tags) == "table" then
-			local hasTeamTag, teamOk = false, false
-			for _, tag in ipairs(tags) do
-				if tag == "Team_Any" or tag == ("Team_" .. teamName) then
-					teamOk = true
-				end
-				if string.sub(tag, 1, 5) == "Team_" then
-					hasTeamTag = true
-				end
-			end
-			if hasTeamTag and not teamOk then
-				return
-			end
-		end
-		local basePart = g.PrimaryPart
-		if not (basePart and basePart.Position) then
-			for _, d in ipairs(g:GetChildren()) do
-				if d:IsA("BasePart") and d.Position then
-					basePart = d
-					break
-				end
-			end
-		end
-		if not (basePart and basePart.Position) then
-			pcall(function()
-				for _, d in ipairs(g:GetDescendants()) do
-					if d:IsA("BasePart") and d.Position then
-						basePart = d
-						break
-					end
-				end
-			end)
-		end
-		local pos = basePart and basePart.Position or g.Position
-		if not pos then
-			return
-		end
-		list[#list + 1] = { giver = g, pos = pos, toolName = toolName }
-	end
-	local ok1, tagged1 = pcall(function()
-		return CollectionService:GetTagged("Giver")
-	end)
-	if ok1 and type(tagged1) == "table" then
-		for _, g in ipairs(tagged1) do
-			addGiver(g)
-		end
-	end
-	local ok2, tagged2 = pcall(function()
-		return CollectionService:GetTagged("TouchGiver")
-	end)
-	if ok2 and type(tagged2) == "table" then
-		for _, g in ipairs(tagged2) do
-			addGiver(g)
-		end
-	end
-	return list
-end
-
-local function groundPosAt(pos, excludeList)
-	if not (pos and pos.X) then
-		return nil
-	end
-	if pos.Y < -50 or pos.Y > 10000 or math.abs(pos.X) > 20000 or math.abs(pos.Z) > 20000 then
-		return nil
-	end
-	local hit = nil
-	pcall(function()
-		local params = RaycastParams.new()
-		params.FilterType = Enum.RaycastFilterType.Exclude
-		local ex = {}
-		for _, inst in ipairs(excludeList or {}) do
-			if inst then
-				ex[#ex + 1] = inst
-			end
-		end
-		if Players and Players.GetPlayers then
-			for _, p in ipairs(Players:GetPlayers()) do
-				if p.Character then
-					ex[#ex + 1] = p.Character
-				end
-			end
-		end
-		params.FilterDescendantsInstances = ex
-		local res = workspace:Raycast(pos + Vector3.new(0, 2, 0), Vector3.new(0, -120, 0), params)
-		if res and res.Position then
-			hit = res.Position
-		end
-	end)
-	if hit and hit.Y > -50 then
-		return hit + Vector3.new(0, 3.2, 0)
-	end
-	if pos.Y > -20 then
-		return pos + Vector3.new(0, 3, 0)
-	end
-	return nil
-end
-
-local function teleportChar(char, hrp, dest, label, maxTry)
-	if not (char and hrp and dest) then
-		return false
-	end
-	maxTry = maxTry or 3
-	for attempt = 1, maxTry do
-		local h = (hrp and hrp.Parent) and hrp or char:FindFirstChild("HumanoidRootPart")
-		if not (h and h.Parent) then
-			return false
-		end
-		local okSet = pcall(function()
-			h.CFrame = CFrame.new(dest)
-		end)
-		if not okSet then
-			pcall(function()
-				h.Position = dest
-			end)
-		end
-		pcall(function()
-			h.AssemblyLinearVelocity = Vector3.zero
-		end)
-		pcall(function()
-			h.AssemblyAngularVelocity = Vector3.zero
-		end)
-		local humNow = char:FindFirstChildOfClass("Humanoid")
-		if humNow then
-			pcall(function()
-				humNow.Jump = false
-			end)
-		end
-		task.wait(0.07)
-		local h2 = (hrp and hrp.Parent) and hrp or char:FindFirstChild("HumanoidRootPart")
-		if h2 and h2.Parent and (h2.Position - dest).Magnitude <= 8 then
-			pcall(function()
-				h2.AssemblyLinearVelocity = Vector3.zero
-			end)
-			pcall(function()
-				h2.AssemblyAngularVelocity = Vector3.zero
-			end)
-			return true
-		end
-		task.wait(0.08 * attempt)
-	end
-	return false
-end
-
-local function ensureCameraSubject(char)
-	local cam = workspace.CurrentCamera
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not (cam and hum) then
-		return
-	end
-	local subj = cam.CameraSubject
-	if subj == hum then
-		return
-	end
-	local stale = (subj == nil) or (subj.Parent == nil)
-	if not stale then
-		pcall(function()
-			stale = subj:IsA("Humanoid") and subj.Health <= 0
-		end)
-	end
-	if stale then
-		pcall(function()
-			cam.CameraSubject = hum
-		end)
-	end
-end
-
-local function grabGunAfterRespawn(myChar, hrp)
-	local sel = Options.PL_DeathGuns and Options.PL_DeathGuns.Value
-	if type(sel) ~= "table" or not sel then
-		return 0
-	end
-	local selected = {}
-	for k, v in pairs(sel) do
-		if type(k) == "string" and v == true then
-			selected[k] = true
-		elseif type(k) == "number" and type(v) == "string" then
-			selected[v] = true
-		end
-	end
-	local gunList = {}
-	for _, n in ipairs(GUN_NAME_LIST) do
-		if selected[n] then
-			gunList[#gunList + 1] = n
-		end
-	end
-	if #gunList == 0 then
-		return 0
-	end
-	local settle = (Options.PL_DeathGrabSettle and Options.PL_DeathGrabSettle.Value) or 0.2
-	local gotCount = 0
-	for _, gunName in ipairs(gunList) do
-		local humNow = myChar:FindFirstChildOfClass("Humanoid")
-		if not (humNow and humNow.Health > 0) then
-			break
-		end
-		local cands = findGunGivers({ [gunName] = true })
-		if #cands == 0 then
-			continue
-		end
-		local curHrp = (hrp and hrp.Parent) and hrp or myChar:FindFirstChild("HumanoidRootPart")
-		local myPos = curHrp and curHrp.Position
-		local ref = myPos or deathState.pos
-		local best, bestD = nil, math.huge
-		for _, c in ipairs(cands) do
-			local d = (c.pos - ref).Magnitude
-			if d < bestD then
-				best = c
-				bestD = d
-			end
-		end
-		if not best then
-			continue
-		end
-
-		local dest = groundPosAt(best.pos, { myChar, best.giver })
-		if not dest then
-			continue
-		end
-		if not teleportChar(myChar, hrp, dest, "前往拿枪点 " .. gunName, 3) then
-			continue
-		end
-		local near = false
-		for _ = 1, 12 do
-			local h = myChar:FindFirstChild("HumanoidRootPart")
-			if h and h.Parent and (h.Position - best.pos).Magnitude <= 11 then
-				near = true
-				break
-			end
-			task.wait(0.03)
-		end
-		if not near then
-			continue
-		end
-		if settle > 0 then
-			task.wait(settle)
-		end
-
-		local got = false
-		for try = 1, 2 do
-			local before = countMyTools()
-			if giverPressedRemote then
-				pcall(function()
-					giverPressedRemote:FireServer(best.giver)
-				end)
-			end
-			for _ = 1, 30 do
-				task.wait(0.02)
-				if countMyTools() > before then
-					got = true
-					break
-				end
-			end
-			if got then
-				break
-			end
-			if try < 2 then
-				task.wait(0.1)
-			end
-		end
-		if got then
-			gotCount += 1
-		end
-	end
-	return gotCount
-end
-
-local deathGen = 0
-
-local function onRespawn(newChar)
-	deathGen += 1
-	local myGen = deathGen
-	task.spawn(function()
-		if not (Toggles.PL_DeathMaster and Toggles.PL_DeathMaster.Value) then
-			return
-		end
-		local hum, hrp
-		for _ = 1, 120 do
-			if myGen ~= deathGen then
-				return
-			end
-			hum = newChar:FindFirstChildOfClass("Humanoid")
-			hrp = newChar:FindFirstChild("HumanoidRootPart")
-			if hum and hrp and hum.Health > 0 then
-				break
-			end
-			task.wait(0.03)
-		end
-		if not (hum and hrp) or myGen ~= deathGen then
-			return
-		end
-		local spawnWait = (Options.PL_DeathRespawnWait and Options.PL_DeathRespawnWait.Value) or 0.5
-		if spawnWait > 0 then
-			task.wait(spawnWait)
-		end
-		if myGen ~= deathGen then
-			return
-		end
-		hum = newChar:FindFirstChildOfClass("Humanoid")
-		hrp = newChar:FindFirstChild("HumanoidRootPart")
-		if not (hum and hrp and hum.Health > 0) then
-			return
-		end
-		ensureCameraSubject(newChar)
-
-		if Toggles.PL_DeathGrab and Toggles.PL_DeathGrab.Value then
-			grabGunAfterRespawn(newChar, hrp)
-			if myGen ~= deathGen then
-				return
-			end
-			hum = newChar:FindFirstChildOfClass("Humanoid")
-			hrp = newChar:FindFirstChild("HumanoidRootPart")
-			if not (hum and hrp and hum.Health > 0) then
-				return
-			end
-			local returnWait = tonumber(Options.PL_DeathReturnWait and Options.PL_DeathReturnWait.Value) or 0.3
-			if returnWait > 0 then
-				task.wait(returnWait)
-			end
-			if myGen ~= deathGen then
-				return
-			end
-		end
-
-		if Toggles.PL_DeathTeleport and Toggles.PL_DeathTeleport.Value then
-			local destMode = (Options.PL_DeathDest and Options.PL_DeathDest.Value) or "传送至死亡点"
-			local targetPos, label
-			if destMode == "传送至击杀者点" then
-				local killer = deathState.killer
-				local kpos = killer and charRootPos(killer.Character)
-				if kpos then
-					local dest = groundPosAt(kpos + Vector3.new(0, 0, 2.5), killer.Character and { killer.Character } or nil)
-					if dest then
-						targetPos = dest
-						label = "传送至击杀者 " .. killer.Name
-					end
-				end
-				if not targetPos then
-					local dp = deathState.pos
-					local dest = dp and groundPosAt(dp, { newChar })
-					if dest then
-						targetPos = dest
-						label = "击杀者已失效 回退死亡点"
-					end
-				end
-			else
-				local dp = deathState.pos
-				local dest = dp and groundPosAt(dp, { newChar })
-				if dest then
-					targetPos = dest
-					label = "传送至死亡点"
-				end
-			end
-			if targetPos then
-				teleportChar(newChar, hrp, targetPos, label, 3)
-				ensureCameraSubject(newChar)
-			end
-		end
-	end)
-end
-
-local deathBoundChar = nil
-
-local function bindDeathChar(char)
-	if not char or deathBoundChar == char then
-		return
-	end
-	deathBoundChar = char
-	task.spawn(function()
-		local hum
-		for _ = 1, 60 do
-			hum = char:FindFirstChildOfClass("Humanoid")
-			if hum then
-				break
-			end
-			task.wait(0.05)
-		end
-		if not (hum and hum.Died) then
-			return
-		end
-		hum.Died:Connect(function()
-			local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso")
-			local pos = root and root.Position or nil
-			deathState.pos = pos
-			deathState.at = os.clock()
-			deathState.killer = findKillerFromTracers(pos)
-		end)
-	end)
-end
-
-if lp.CharacterAdded then
-	lp.CharacterAdded:Connect(function(char)
-		bindDeathChar(char)
-		onRespawn(char)
-	end)
-end
-bindDeathChar(lp.Character)
-]=====]
-	local fn, err = (loadstring or load)(PLBreadSource, '=PLBreadRage')
-	if not fn then
-		warn('移植代码编译失败: ' .. tostring(err))
-		pcall(function()
-			game:GetService('StarterGui'):SetCore('SendNotification', { Title = 'yz', Text = '编译失败: ' .. tostring(err), Duration = 8 })
-		end)
-	else
-		local ok, res = pcall(fn)
-		if not ok then
-			warn('［］] 移植代码执行失败: ' .. tostring(res))
-			pcall(function()
-				game:GetService('StarterGui'):SetCore('SendNotification', { Title = '加载失败', Text = tostring(res), Duration = 8 })
-			end)
-		else
-			pcall(function() Library:Notify({ Title = ' YZ', Description = '加载完成', Time = 5 }) end)
-		end
-	end
-	_G.PLBreadRageCtx = nil
-	if typeof(getgenv) == 'function' then pcall(function() getgenv().PLBreadRageCtx = nil end) end
-end
-end
-
 
 -- Tool ammo synchronization & tracking
 local currentToolConnection = nil
@@ -32295,6 +32412,10 @@ do
         end
 
         if mode == 'RageBot / Current' then
+            if rageTargetPart and rageTargetPart.Parent then
+                local p = Players:GetPlayerFromCharacter(rageTargetPart.Parent)
+                if p and IsValidTarget(p) then return p, rageTargetPart end
+            end
             if targetPartCache and targetPartCache.Parent then
                 local p = Players:GetPlayerFromCharacter(targetPartCache.Parent)
                 if p and IsValidTarget(p) then return p, targetPartCache end
@@ -34546,6 +34667,14 @@ Toggles.InvisibleMobileLock = InvisibleMobileDep:AddToggle('InvisibleMobileLock'
 Toggles.AntiInvisible = MiscGroup:AddToggle('AntiInvisible', { Text = '反隐身', Default = false, Tooltip = '通过压制失同步动画权重，识破隐身脚本' })
 Toggles.AntiSit = MiscGroup:AddToggle('AntiSit', { Text = '防坐下', Default = false, Tooltip = '阻止坐在椅子/长椅上，同时保留载具座位可用' })
 
+-- 反踢出（移植自 vape）：持续将模拟半径压为 0，防止他人用动画方法把你踢出
+Toggles.AntiKick = MiscGroup:AddToggle('AntiKick', {
+    Text = '反踢出',
+    Default = false,
+    Tooltip = '持续把模拟半径设为 0，防止他人用动画方法把你踢出；需要执行器支持 setsimulationradius'
+})
+Toggles.AntiKick:AddKeyPicker('AntiKickBind', { Default = 'None', SyncToggleState = false, Modes = { 'Toggle', 'Hold', 'Always' }, Text = '反踢出' })
+
 Toggles.AntiArrest = MiscGroup:AddToggle('AntiArrest', {
     Text = '反电击 / （防逮捕）',
     Default = false,
@@ -35184,11 +35313,6 @@ FreeGunGrab.StatusLabel = GunGrabGroup:AddLabel('状态：尚未扫描')
     local InvisibleRenderKey = "BoarsInvisibleRender"
     local InvisibleOriginalTransparency = {}
     local InvisibleOriginalCanCollide = {}
-    -- 位置污染防护状态：
-    --   InvisibleShifted  = 当前 rootPart 是否处于「假位置」（下移翻转）状态
-    --   InvisibleLastFake = 上一帧设置的假位置，用于识别「RenderStep 没能恢复」的异常帧
-    local InvisibleShifted = false
-    local InvisibleLastFake = nil
 
     local function loadInvisibleAnimation(character)
         local humanoid = character:FindFirstChildOfClass("Humanoid")
@@ -35222,14 +35346,6 @@ FreeGunGrab.StatusLabel = GunGrabGroup:AddLabel('状态：尚未扫描')
             InvisibleAnimationTrack = nil
         end
         local character = LP.Character
-        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-        -- 恢复隐身期间禁用的失衡状态
-        if humanoid then
-            pcall(function()
-                humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
-                humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
-            end)
-        end
         local rootPart = character and character:FindFirstChild("HumanoidRootPart")
         if rootPart and InvisibleRealCFrame then
             rootPart.CFrame = InvisibleRealCFrame
@@ -35239,8 +35355,6 @@ FreeGunGrab.StatusLabel = GunGrabGroup:AddLabel('状态：尚未扫描')
             end)
         end
         InvisibleRealCFrame = nil
-        InvisibleShifted = false
-        InvisibleLastFake = nil
 
         if character then
             for _, part in ipairs(character:GetDescendants()) do
@@ -35269,15 +35383,7 @@ FreeGunGrab.StatusLabel = GunGrabGroup:AddLabel('状态：尚未扫描')
         if not humanoid or not rootPart then return end
 
         InvisibleAnimationTrack = loadInvisibleAnimation(character)
-        -- 倒立假姿势可能触发 Humanoid 失衡（FallingDown / Ragdoll），
-        -- 失衡状态下物理会持续把角色往地面拖拽 → 关闭后恢复
-        pcall(function()
-            humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
-            humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
-        end)
         InvisibleRealCFrame = nil
-        InvisibleShifted = false
-        InvisibleLastFake = nil
 
         table.clear(InvisibleOriginalTransparency)
         table.clear(InvisibleOriginalCanCollide)
@@ -35297,14 +35403,7 @@ FreeGunGrab.StatusLabel = GunGrabGroup:AddLabel('状态：尚未扫描')
 
         RunService:BindToRenderStep(InvisibleRenderKey, Enum.RenderPriority.Camera.Value - 1, function()
             if Toggles.Invisible and Toggles.Invisible.Value and InvisibleRealCFrame and rootPart.Parent then
-                -- 坐进座位/载具时 rootPart 被 SeatWeld 固定，强设 CFrame 会与焊点互相拉扯，
-                -- 直接跳过恢复，位置交给焊点管理（只影响本地视觉，不影响隐身机制本身）
-                local seatHum = rootPart.Parent and rootPart.Parent:FindFirstChildOfClass("Humanoid")
-                if seatHum and seatHum.SeatPart then
-                    return
-                end
                 rootPart.CFrame = InvisibleRealCFrame
-                InvisibleShifted = false
                 if InvisibleAnimationTrack then
                     InvisibleAnimationTrack:AdjustWeight(0.001)
                 end
@@ -35321,68 +35420,11 @@ FreeGunGrab.StatusLabel = GunGrabGroup:AddLabel('状态：尚未扫描')
 
         local isR15 = humanoid.RigType == Enum.HumanoidRigType.R15
         local dropOffset = humanoid.HipHeight + (rootPart.Size.Y / 2) - 1
-
-        -- 坐进座位/载具：CFrame 由 SeatWeld 控制，翻转/恢复都会与焊点互相拉扯。
-        -- 此时只跟随记录真实位置，不做翻转，等起身后再恢复完整隐身循环。
-        if humanoid.SeatPart then
-            InvisibleRealCFrame = rootPart.CFrame
-            InvisibleShifted = false
-            InvisibleLastFake = nil
-            return
-        end
-
-        -- ===== 位置污染防护（修复「时不时掉地底下」） =====
-        -- 正常循环：RenderStep 先把 rootPart 恢复到真实位置 → 物理模拟 → 本帧记录新位置。
-        -- 异常帧：RenderStep 没能恢复（卡顿/被物理或其它脚本拉住），rootPart 仍停留在
-        -- 上帧的「假位置」附近。此时绝不能把假位置当成真实位置记录——否则每一帧
-        -- 都会在污染位置上继续下移，像滚雪球一样越陷越深，最终钻进地底。
-        -- 识别方法：rootPart 的朝向仍与上帧假姿势一致（UpVector 点积 > 0.7，
-        -- 站立/行走时 UpVector 朝上，点积为负或接近 0）且距离假位置不远。
-        if InvisibleShifted and InvisibleLastFake and InvisibleRealCFrame then
-            local samePose = rootPart.CFrame.UpVector:Dot(InvisibleLastFake.Rotation.UpVector) > 0.7
-            local nearFake = (rootPart.CFrame.Position - InvisibleLastFake.Position).Magnitude < (dropOffset + 3)
-            if samePose and nearFake then
-                -- RenderStep 恢复失败：丢弃假位置，沿用上一帧的真实位置（本帧物理位移作废）
-                rootPart.CFrame = InvisibleRealCFrame
-            end
-        end
-
-        -- ===== 防下坠：真实位置按玩家意图管理 =====
-        -- 物理每帧都从直立恢复位置开始模拟，但 Motor6D 求解 / 地形推挤 / 服务端修正
-        -- 仍可能让 rootPart 每帧被拽下一点点（每帧清垂直速度后单帧位移极小、
-        -- 但持续累积——这就是「站着不动也缓慢下沉」的根源）。
-        -- 按意图区分处理，物理漂移无处累积：
-        --   · 传送 / 大位移（>5m）  → 原样跟随（传送门、虚空光环、重生等）
-        --   · 主动移动 / 被击退     → 水平位移全保留；垂直下降每帧最多 0.15m（下坡楼梯正常）
-        --   · 完全静止              → 位置整帧锁定，任何物理下坠一律无效
-        local newPos = rootPart.CFrame
-        if InvisibleRealCFrame then
-            local lastPos = InvisibleRealCFrame.Position
-            local curVel = rootPart.AssemblyLinearVelocity or rootPart.Velocity
-            local horizSpeed = Vector3.new(curVel.X, 0, curVel.Z).Magnitude
-            if (newPos.Position - lastPos).Magnitude > 5 then
-                -- 传送 / 大位移：直接跟随，不干预
-            elseif humanoid.MoveDirection.Magnitude > 0.01 or humanoid.Jump or horizSpeed > 2 then
-                -- 主动移动 / 被击退：水平位移全部保留，垂直方向钳制单帧下降量
-                if newPos.Position.Y < lastPos.Y - 0.15 then
-                    newPos = CFrame.new(newPos.Position.X, lastPos.Y - 0.15, newPos.Position.Z) * newPos.Rotation
-                end
-            else
-                -- 完全静止：锁定上一帧位置，物理漂移整帧无效
-                newPos = InvisibleRealCFrame
-            end
-        end
-        InvisibleRealCFrame = newPos
-        local fakeCF = (newPos - Vector3.new(0, dropOffset, 0)) * CFrame.Angles(math.rad(isR15 and 180 or 90), 0, 0)
-        rootPart.CFrame = fakeCF
-        InvisibleShifted = true
-        InvisibleLastFake = fakeCF
-
+        InvisibleRealCFrame = rootPart.CFrame
+        rootPart.CFrame = (rootPart.CFrame - Vector3.new(0, dropOffset, 0)) * CFrame.Angles(math.rad(isR15 and 180 or 90), 0, 0)
         local currentVelocity = rootPart.AssemblyLinearVelocity or rootPart.Velocity
         pcall(function()
             rootPart.AssemblyLinearVelocity = Vector3.new(currentVelocity.X, 0, currentVelocity.Z)
-            -- 角速度同样清零：倒立姿势下积累的旋转会让物理继续拽动角色
-            rootPart.AssemblyAngularVelocity = Vector3.zero
         end)
         if InvisibleAnimationTrack then
             InvisibleAnimationTrack:AdjustWeight(100)
@@ -35606,6 +35648,63 @@ FreeGunGrab.StatusLabel = GunGrabGroup:AddLabel('状态：尚未扫描')
             pcall(function() conn:Disconnect() end)
         end
     end
+end)()
+
+-- ====================== 反踢出（移植自 vape 的 AntiKick 模块） ======================
+-- 原版逻辑：开启后每帧 setsimulationradius(0)，阻止他人通过动画方法把你踢出；
+-- 执行器缺少 setsimulationradius 时自动关闭开关并弹警告。
+; (function()
+    local antiKickThread = nil
+
+    local function stopAntiKick()
+        if antiKickThread then
+            pcall(task.cancel, antiKickThread)
+            antiKickThread = nil
+        end
+        -- 关闭时尝试恢复默认模拟半径（不限半径），避免关闭后仍停留在 0
+        if type(setsimulationradius) == 'function' then
+            pcall(setsimulationradius, math.huge)
+        end
+    end
+
+    local function startAntiKick()
+        if antiKickThread then return end
+
+        if type(setsimulationradius) ~= 'function' then
+            if Toggles.AntiKick and Toggles.AntiKick.Value then
+                Toggles.AntiKick:SetValue(false)
+            end
+            Library:Notify({
+                Title = '反踢出',
+                Description = '执行器缺少 setsimulationradius，无法启用反踢出',
+                Time = 8
+            })
+            return
+        end
+
+        antiKickThread = task.spawn(function()
+            repeat
+                pcall(setsimulationradius, 0)
+                task.wait()
+            until not (Toggles.AntiKick and Toggles.AntiKick.Value)
+            antiKickThread = nil
+        end)
+    end
+
+    Toggles.AntiKick:OnChanged(function()
+        if Toggles.AntiKick.Value then
+            startAntiKick()
+        else
+            stopAntiKick()
+        end
+    end)
+
+    Library:OnUnload(function()
+        if Toggles.AntiKick and Toggles.AntiKick.Value then
+            Toggles.AntiKick:SetValue(false)
+        end
+        stopAntiKick()
+    end)
 end)()
 
 
@@ -36061,6 +36160,10 @@ end)
 HudEditGroup:AddButton('重置 HUD 位置', function()
     if _G.YZResetHudLayout then
         pcall(_G.YZResetHudLayout)
+        -- 同步刷新布局存档，否则下次启动会被旧的 HUD 坐标还原回去
+        if _G.YZSaveUiLayout then
+            pcall(_G.YZSaveUiLayout)
+        end
         Library:Notify('HUD 位置已重置', 3)
     else
         Library:Notify('UI 编辑模块未就绪', 3)
@@ -36179,7 +36282,34 @@ SaveManager.AutoloadLabel = ConfigBox:AddLabel('自动加载：无', true)
 if isfile(SaveManager.Folder .. '/settings/autoload.txt') then
     local name = readfile(SaveManager.Folder .. '/settings/autoload.txt')
     SaveManager.AutoloadLabel:SetText('自动加载：' .. name)
+    -- 等 HUD / 手机快捷按钮都创建完再加载，配置里的位置才能正确还原
+    if name and name ~= '' then
+        task.delay(2, function()
+            local ok, err = SaveManager:Load(name)
+            if not ok then
+                Library:Notify('自动加载失败：' .. tostring(err), 3)
+            end
+        end)
+    end
 end
+
+-- 布局配置：创建 / 覆盖 / 加载配置时，会连带保存 HUD 与手机快捷按钮的位置
+ConfigBox:AddDivider()
+ConfigBox:AddLabel('布局：配置会连带保存 HUD 与手机快捷按钮位置', true)
+ConfigBox:AddButton('保存当前布局', function()
+    if not _G.YZSaveUiLayout then return Library:Notify('布局模块未就绪', 3) end
+    local called, ok = pcall(_G.YZSaveUiLayout)
+    Library:Notify(called and ok and '已保存 HUD 与快捷按钮位置' or '布局保存失败', 3)
+end):AddButton('恢复已存布局', function()
+    if not _G.YZLoadUiLayout then return Library:Notify('布局模块未就绪', 3) end
+    local called, ok = pcall(_G.YZLoadUiLayout)
+    Library:Notify(called and ok and '已恢复布局' or '没有已保存的布局', 3)
+end)
+ConfigBox:AddButton('重置布局（回默认）', function()
+    if not _G.YZResetUiLayout then return Library:Notify('布局模块未就绪', 3) end
+    pcall(_G.YZResetUiLayout)
+    Library:Notify('HUD 与快捷按钮位置已重置', 3)
+end)
 
 -- ====================== 配置导出 / 导入（纯字符串，可复制粘贴） ======================
 ConfigBox:AddDivider()
@@ -36220,7 +36350,7 @@ local function decodeCfgValue(v)
 end
 
 local function collectCfg()
-    local data = { v = 1, o = {}, t = {}, k = {}, hud = nil }
+    local data = { v = 1, o = {}, t = {}, k = {}, hud = nil, ms = nil }
     for k, obj in pairs(Options) do
         -- KeyPicker 单独走 data.k（它们要求 {key, mode, modifiers} 的表格式，
         -- 混进 data.o 用字符串 SetValue 会被判成 Unknown，还会误触发回调）
@@ -36260,6 +36390,16 @@ local function collectCfg()
         local ok, layout = pcall(_G.YZGetHudLayout)
         if ok and type(layout) == 'table' then
             data.hud = layout
+        end
+    end
+
+    -- 手机快捷按钮位置（拖过的按钮才记）
+    if Library.GetMobileShortcutLayout then
+        local ok, layout = pcall(function()
+            return Library:GetMobileShortcutLayout()
+        end)
+        if ok and type(layout) == 'table' then
+            data.ms = layout
         end
     end
 
@@ -36340,6 +36480,12 @@ local function applyCfgString(str)
     -- HUD 位置（导入后夹进屏幕，换分辨率也不会跑出去）
     if type(data.hud) == 'table' and _G.YZApplyHudLayout then
         pcall(_G.YZApplyHudLayout, data.hud)
+        applied += 1
+    end
+
+    -- 手机快捷按钮位置
+    if type(data.ms) == 'table' and Library.ApplyMobileShortcutLayout then
+        pcall(Library.ApplyMobileShortcutLayout, Library, data.ms)
         applied += 1
     end
 
@@ -36996,6 +37142,9 @@ end
 
     local function pickTarget()
         local activeTarget = nil
+        if rageTargetPart and rageTargetPart.Parent then
+            activeTarget = Players:GetPlayerFromCharacter(rageTargetPart.Parent)
+        end
         if not activeTarget and targetPartCache and targetPartCache.Parent then
             activeTarget = Players:GetPlayerFromCharacter(targetPartCache.Parent)
         end
@@ -38125,6 +38274,10 @@ end)()
             end
         end
         saveLayout()
+        -- 顺带写一份给配置系统用（HUD + 手机快捷按钮位置）
+        if _G.YZSaveUiLayout then
+            pcall(_G.YZSaveUiLayout)
+        end
         pcall(function()
             if not Library.Toggled then
                 Library:Toggle(true)
@@ -42058,7 +42211,6 @@ end
 		end)
 	end
 end)()
-
 -- ====================== CHINAHAT MODULE ======================
 do
     local NUM_SEGMENTS = 24
@@ -42362,6 +42514,7 @@ Library:OnUnload(function()
     if ESPFolder then for _, child in ESPFolder:GetChildren() do child:Destroy() end end
     crosshairDot:Remove()
     crosshairRing:Remove()
+    if rageIndicatorText then rageIndicatorText:Remove() end
     if cleanupParticles then pcall(cleanupParticles) end
     if cleanupHitmarkers then pcall(cleanupHitmarkers) end
     if targetEspGui then pcall(function() targetEspGui:Destroy() end) end
@@ -42441,6 +42594,13 @@ do
 		Ensure()
 	end
 
+	CreateShortcut({
+		Label = 'Rage',
+		Index = 1,
+		Toggle = Toggles.RageBot,
+		Show = Toggles.RageBotMobile,
+		Lock = Toggles.RageBotMobileLock,
+	})
 
 	CreateShortcut({
 		Label = 'Fly',
@@ -42473,6 +42633,98 @@ do
 		Show = Toggles.InvisibleMobile,
 		Lock = Toggles.InvisibleMobileLock,
 	})
+end
+
+--==================== 布局配置（HUD 位置 + 手机快捷按钮位置） ====================
+-- 配置系统的「创建 / 覆盖 / 加载 / 自动加载」、剪贴板导出导入、拖动后自动落盘
+-- 都走这里的 _G.YZGetUiLayout / _G.YZApplyUiLayout，保证位置随配置一起保存
+do
+    local FILE = 'YZ_UI_Layout.json'
+    local Http = game:GetService('HttpService')
+
+    _G.YZGetUiLayout = function()
+        local data = { v = 1, hud = nil, mobile = {} }
+
+        if _G.YZGetHudLayout then
+            local ok, layout = pcall(_G.YZGetHudLayout)
+            if ok and type(layout) == 'table' then
+                data.hud = layout
+            end
+        end
+
+        if Library.GetMobileShortcutLayout then
+            local ok, layout = pcall(function()
+                return Library:GetMobileShortcutLayout()
+            end)
+            if ok and type(layout) == 'table' then
+                data.mobile = layout
+            end
+        end
+
+        return data
+    end
+
+    _G.YZApplyUiLayout = function(data)
+        if type(data) ~= 'table' then return false end
+        local applied = 0
+
+        if type(data.hud) == 'table' and _G.YZApplyHudLayout then
+            pcall(_G.YZApplyHudLayout, data.hud)
+            applied += 1
+        end
+        if type(data.mobile) == 'table' and Library.ApplyMobileShortcutLayout then
+            pcall(Library.ApplyMobileShortcutLayout, Library, data.mobile)
+            applied += 1
+        end
+
+        return applied > 0
+    end
+
+    _G.YZSaveUiLayout = function()
+        if not writefile then return false end
+        local ok, data = pcall(_G.YZGetUiLayout)
+        if not ok or type(data) ~= 'table' then return false end
+
+        local ok2, json = pcall(function()
+            return Http:JSONEncode(data)
+        end)
+        if not ok2 or type(json) ~= 'string' then return false end
+
+        return pcall(writefile, FILE, json) and true or false
+    end
+
+    _G.YZLoadUiLayout = function()
+        if not (isfile and readfile and isfile(FILE)) then return false end
+        local ok, raw = pcall(readfile, FILE)
+        if not ok or type(raw) ~= 'string' or raw == '' then return false end
+
+        local ok2, data = pcall(function()
+            return Http:JSONDecode(raw)
+        end)
+        if not ok2 or type(data) ~= 'table' then return false end
+
+        return _G.YZApplyUiLayout(data)
+    end
+
+    _G.YZResetUiLayout = function()
+        pcall(function()
+            if delfile then delfile(FILE) end
+        end)
+        if _G.YZResetHudLayout then pcall(_G.YZResetHudLayout) end
+        if Library.ResetMobileShortcutLayout then
+            pcall(Library.ResetMobileShortcutLayout, Library)
+        end
+        return true
+    end
+
+    -- 启动自动恢复：等按钮 / HUD 都创建完；顺带消费配置提前加载时暂存的布局
+    task.delay(0.5, function()
+        pcall(_G.YZLoadUiLayout)
+        if type(_G.YZPendingUiLayout) == 'table' then
+            pcall(_G.YZApplyUiLayout, _G.YZPendingUiLayout)
+            _G.YZPendingUiLayout = nil
+        end
+    end)
 end
 
 --==================== 目标过滤 / 灵动岛 / 开关显示 ====================
@@ -42528,6 +42780,10 @@ end
             return false
         end
 
+        if Toggles.RageTeamCheck and Toggles.RageTeamCheck.Value
+            and WXTeam and WXTeam.IsTeammate(player, true) then
+            return false
+        end
 
         return true
     end
@@ -42724,17 +42980,18 @@ end
     local pill = Instance.new('CanvasGroup')
     pill.Name = 'Pill'
     pill.Size = UDim2.fromScale(1, 1)
-    pill.BackgroundColor3 = Color3.fromRGB(9, 10, 14)
-    pill.BackgroundTransparency = 0.04
+    -- 和快捷按钮同款：纯黑半透明胶囊 + 灰色细描边
+    pill.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    pill.BackgroundTransparency = 0.4
     pill.BorderSizePixel = 0
     pill.ZIndex = 2
     pill.Parent = islandRoot
     addCorner(pill, 20)
 
     local pillStroke = Instance.new('UIStroke')
-    pillStroke.Color = Color3.new(1, 1, 1)
+    pillStroke.Color = Color3.fromRGB(70, 70, 70)
     pillStroke.Thickness = 1
-    pillStroke.Transparency = 0.9
+    pillStroke.Transparency = 0.55
     pillStroke.Parent = pill
 
     local mini = Instance.new('CanvasGroup')
@@ -43264,8 +43521,11 @@ end
 
         local opacity = (tonumber(Options.IslandOpacity and Options.IslandOpacity.Value) or 100) / 100
         opacity = math.clamp(opacity, 0.2, 1)
-        pill.BackgroundTransparency = 1 - (0.96 * opacity)
-        pillStroke.Transparency = 1 - (0.1 * opacity)
+
+        -- 和快捷按钮一致：100% = 纯黑 60% 不透明（BackgroundTransparency 0.4）
+        pill.BackgroundTransparency = 1 - (0.6 * opacity)
+        pillStroke.Color = Color3.fromRGB(70, 70, 70)
+        pillStroke.Transparency = 0.55
 
         -- 「阴影范围」= 往外扩多远（缩放参考脚本里每层 2px 的外扩量）
         local spread = math.clamp((tonumber(Options.IslandShadow and Options.IslandShadow.Value) or 70) / 100, 0, 1)
